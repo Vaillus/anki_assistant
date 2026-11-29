@@ -6,11 +6,12 @@ A thin HTTP shell over `review.py`: parse the body, call the pure function, map 
 from __future__ import annotations
 
 import mimetypes
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from anki_assistant import deck_order, review
+from anki_assistant import deck_order, remote, review
 from anki_assistant.client import AnkiClient, SyncStatus
 from anki_assistant.deck_order import DeckOrderStore, LabelInfo
 from anki_assistant.review import (
@@ -145,13 +146,14 @@ def get_decks(request: Request) -> DecksResponse:
 def move_deck(request: Request, body: DeckMoveBody) -> Response:
     """Move a deck among the decks of its tree parent (specs/review.md#moving-a-deck)."""
     with _anki_errors(_anki(request)):
-        tree = review.app_tree(_anki(request), _order(request))
-    try:
-        deck_order.move(_order(request), tree, body.deck_id, before=body.before, after=body.after)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"No deck with id {body.deck_id}") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        order = _order(request)
+        tree = review.app_tree(_anki(request), order)
+        try:
+            deck_order.move(order, tree, body.deck_id, before=body.before, after=body.after)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"No deck with id {body.deck_id}") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     return Response(status_code=204)
 
 
@@ -159,18 +161,19 @@ def move_deck(request: Request, body: DeckMoveBody) -> Response:
 def set_deck_label(request: Request, body: DeckLabelBody) -> dict[str, str | None]:
     """Set a label on a deck, or take off the one set on it (specs/review.md#labels)."""
     with _anki_errors(_anki(request)):
-        tree = review.app_tree(_anki(request), _order(request))
-    try:
-        if body.label_id is None and not body.name:
-            deck_order.remove_label(_order(request), tree, body.deck_id)
-            return {"label_id": None}
-        lid = deck_order.set_label(
-            _order(request), tree, body.deck_id, label_id=body.label_id, new_name=body.name
-        )
-    except deck_order.LabelRefused as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Unknown deck or label {exc}") from exc
+        order = _order(request)
+        tree = review.app_tree(_anki(request), order)
+        try:
+            if body.label_id is None and not body.name:
+                deck_order.remove_label(order, tree, body.deck_id)
+                return {"label_id": None}
+            lid = deck_order.set_label(
+                order, tree, body.deck_id, label_id=body.label_id, new_name=body.name
+            )
+        except deck_order.LabelRefused as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"Unknown deck or label {exc}") from exc
     return {"label_id": lid}
 
 
@@ -347,6 +350,16 @@ def get_media(request: Request, filename: str) -> Response:
     # opened directly would otherwise execute on the app's origin).
     headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
     return Response(content=data, media_type=media_type, headers=headers)
+
+
+@router.post("/anki/call")
+def post_remote_call(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """One remote call from the instance that holds no collection
+    (specs/00-overview.md#instances)."""
+    try:
+        return remote.serve_call(_anki(request), body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/anki/sync")

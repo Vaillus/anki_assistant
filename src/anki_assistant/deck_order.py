@@ -1,9 +1,10 @@
 """The app's deck tree: the app deck order, labels and number prefixes.
 Spec: specs/review.md#deck-tree-column-1.
 
-Anki keeps every deck name; the app stores its own order and its labels in a JSON file
-(default: `deck_order.json` next to the project, overridable with the ANKI_DECK_ORDER env var),
-every deck named by its **deck id**, so a rename made in Anki desktop changes nothing here:
+Anki keeps every deck name; the app stores its own order and its labels as one JSON value in
+the collection's config, under `CONFIG_KEY` (`CollectionDeckOrder`), so AnkiWeb carries them to
+every instance of the app. Every deck is named by its **deck id**, so a rename made in Anki
+desktop changes nothing here:
 
     {
       "order": {"1721677596007": [1743424601592, 1730823923348, ...]},
@@ -33,10 +34,15 @@ import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from anki_assistant.client import AnkiClient
 
 #: The label colors, picked in this order (each names an Omarchy palette token, theme.md).
 PALETTE = ("magenta", "cyan", "green", "yellow", "blue", "red", "orange")
+#: The collection config key holding the app deck order and the labels.
+CONFIG_KEY = "ankiAssistantDeckOrder"
 #: The tree parent of top-level decks.
 ROOT = 0
 #: The sub-deck that receives a group's own cards when it turns into a label.
@@ -48,6 +54,7 @@ LabelHow = Literal["set", "group", "covered"]
 
 
 def default_order_path() -> Path:
+    """The file that held the store before the collection did; read once, to copy it in."""
     env = os.environ.get("ANKI_DECK_ORDER")
     if env:
         return Path(env).expanduser()
@@ -96,7 +103,9 @@ class Label:
 
 
 class DeckOrderStore:
-    """Read/write the app deck order and the labels (the file described above)."""
+    """The app deck order and the labels (the value described above), read from and written
+    to a JSON file. The app's own store is `CollectionDeckOrder`; this one serves the tests
+    and reads the file of an older version."""
 
     def __init__(self, path: Path | None = None) -> None:
         self.path: Path | None = path or default_order_path()
@@ -115,7 +124,13 @@ class DeckOrderStore:
     def load(self) -> None:
         if self.path is None or not self.path.exists():
             return
-        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        self._read(json.loads(self.path.read_text(encoding="utf-8")))
+
+    def refresh(self) -> None:
+        """Read the store again where another writer can have changed it since the last
+        read (`build_tree` calls it first). A file has one writer: nothing to do."""
+
+    def _read(self, raw: Mapping[str, Any]) -> None:
         self.order = {int(k): [int(d) for d in v] for k, v in (raw.get("order") or {}).items()}
         self.labels = {}
         for lid, entry in (raw.get("labels") or {}).items():
@@ -130,17 +145,19 @@ class DeckOrderStore:
             int(k): str(v) for k, v in (raw.get("deck_labels") or {}).items() if v in self.labels
         }
 
-    def save(self) -> None:
-        if self.path is None:
-            return
-        payload = {
+    def _payload(self) -> dict[str, Any]:
+        return {
             "order": {str(k): list(v) for k, v in sorted(self.order.items()) if v},
             "labels": {lid: label.to_dict() for lid, label in sorted(self.labels.items())},
             "deck_labels": {str(k): v for k, v in sorted(self.deck_labels.items())},
         }
+
+    def save(self) -> None:
+        if self.path is None:
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            json.dumps(self._payload(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
 
     def snapshot(self) -> str:
@@ -166,6 +183,32 @@ class DeckOrderStore:
             lid = "l" + secrets.token_hex(3)
             if lid not in self.labels:
                 return lid
+
+
+class CollectionDeckOrder(DeckOrderStore):
+    """The store kept in the collection's config (specs/review.md#where-the-app-stores-it):
+    read again at each `build_tree`, since an AnkiWeb sync can have brought another
+    instance's version. While the collection holds none, the content of `legacy` (the
+    `deck_order.json` of an older version) is copied into it, once."""
+
+    def __init__(self, anki: AnkiClient, legacy: Path | None = None) -> None:
+        self.anki = anki
+        self.path = None
+        self.legacy = legacy
+        self.order, self.labels, self.deck_labels = {}, {}, {}
+
+    def refresh(self) -> None:
+        raw = self.anki.get_config(CONFIG_KEY)
+        if raw is not None:
+            self._read(raw)
+        elif self.legacy is not None and self.legacy.exists():
+            self._read(json.loads(self.legacy.read_text(encoding="utf-8")))
+            self.save()
+        else:
+            self._read({})
+
+    def save(self) -> None:
+        self.anki.set_config(CONFIG_KEY, self._payload())
 
 
 # ----------------------------------------------------------------------- the tree
@@ -429,6 +472,7 @@ def build_tree(decks: Iterable[tuple[str, int]], store: DeckOrderStore) -> DeckT
     """The app's tree of `decks` ((name, deck id) pairs), the store brought in line with them
     first (and saved when that changed it)."""
     all_decks = _Decks(decks)
+    store.refresh()
     before = store.snapshot()
     normalize(store, all_decks)
     if store.snapshot() != before:
@@ -638,6 +682,8 @@ def turn_into_label(
 
 
 __all__ = [
+    "CONFIG_KEY",
+    "CollectionDeckOrder",
     "MISC",
     "PALETTE",
     "ROOT",

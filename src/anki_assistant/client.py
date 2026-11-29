@@ -10,7 +10,9 @@ the profile. The app and Anki desktop take turns.
 one CLI command) and closes it when the action is done. An action that wrote keeps the file open
 for one AnkiWeb sync, run in the background after the action returned, then closes it. Another
 action arriving meanwhile waits for the file. An operation called outside an action is its own
-action.
+action. With a **sync delay**, the action that wrote closes the file at once and the sync runs
+that many seconds after the last write, on a file opened for it: writes that follow each other
+closely share one sync and do not wait for one another's.
 """
 
 from __future__ import annotations
@@ -163,11 +165,22 @@ def state_seconds(state: SchedulingState) -> int | None:
 
 
 class AnkiClient:
-    def __init__(self, path: str | Path | None = None, *, auth: SyncAuth | None = None) -> None:
+    def __init__(
+        self,
+        path: str | Path | None = None,
+        *,
+        auth: SyncAuth | None = None,
+        sync_delay: float = 0,
+    ) -> None:
         """`path`: the collection file (`collection.anki2`); None picks the only profile's.
-        `auth`: the AnkiWeb login; None runs no AnkiWeb sync."""
+        `auth`: the AnkiWeb login; None runs no AnkiWeb sync. `sync_delay`: the sync delay in
+        seconds; 0 syncs right after the action that wrote."""
         self.path: Path | None = Path(path) if path else default_collection_path()
         self.auth = auth
+        self.sync_delay = sync_delay
+        self._sync_timer: threading.Timer | None = None
+        #: With a sync delay: the schema state at the open of the first write not yet synced.
+        self._unsynced_at_open: bool | None = None
         self.last_sync: SyncStatus | None = None
         self._lock = threading.Lock()
         self._owner: int | None = None
@@ -223,7 +236,10 @@ class AnkiClient:
         finally:
             wrote = self._wrote
             self._col, self._owner, self._depth, self._wrote = None, None, 0, False
-            if wrote and self.auth is not None:
+            if wrote and self.auth is not None and self.sync_delay > 0:
+                self._close(col)
+                self._sync_later(self._schema_changed_at_open)
+            elif wrote and self.auth is not None:
                 at_open = self._schema_changed_at_open
                 self._sync_thread = threading.Thread(
                     target=self._sync_and_close, args=(col, at_open), daemon=True
@@ -231,6 +247,33 @@ class AnkiClient:
                 self._sync_thread.start()
             else:
                 self._close(col)
+
+    def _sync_later(self, schema_changed_at_open: bool) -> None:
+        """Start the sync delay again: one AnkiWeb sync `sync_delay` seconds from now, for
+        every write since the last sync."""
+        if self._unsynced_at_open is None:
+            self._unsynced_at_open = schema_changed_at_open
+        if self._sync_timer is not None:
+            self._sync_timer.cancel()
+        self._sync_timer = threading.Timer(self.sync_delay, self._delayed_sync)
+        self._sync_timer.daemon = True
+        self._sync_timer.start()
+
+    def _delayed_sync(self) -> None:
+        self._lock.acquire()
+        at_open = self._unsynced_at_open
+        if at_open is None:  # an earlier timer already sent these writes
+            self._lock.release()
+            return
+        try:
+            col = self._open()
+        except Exception as exc:  # noqa: BLE001 — reported, never raised: no caller
+            self.last_sync = SyncStatus(ok=False, message=f"AnkiWeb sync failed: {exc}")
+            log.warning("%s", self.last_sync.message)
+            self._lock.release()
+            return
+        self._unsynced_at_open = None
+        self._sync_and_close(col, at_open)
 
     def wait_for_sync(self, timeout: float) -> bool:
         """Wait up to `timeout` seconds for the last action's AnkiWeb sync to end (for a
@@ -301,6 +344,19 @@ class AnkiClient:
                 raise AnkiError(f"AnkiWeb login failed: {exc}") from exc
 
     # ----------------------------------------------------------------- decks
+
+    def get_config(self, key: str, default: Any = None) -> Any:
+        """A value of the collection's config."""
+        with self._use() as col:
+            return col.get_config(key, default)
+
+    def set_config(self, key: str, value: Any) -> None:
+        with self._use(write=True) as col:
+            col.set_config(key, value)
+
+    def sync_status(self) -> SyncStatus | None:
+        """The outcome of the last AnkiWeb sync (None: no sync yet)."""
+        return self.last_sync
 
     def deck_names(self) -> list[str]:
         with self._use() as col:
@@ -891,13 +947,24 @@ def _card(card: AnkiCard, note: AnkiNote, deck_name: str) -> Card:
 def anki_client_from_env(
     env: Mapping[str, str] | None = None, *, collection: str | Path | None = None
 ) -> AnkiClient:
-    """The client the app and the CLI use: collection from `collection`, else `ANKI_COLLECTION`,
-    else the only profile's; AnkiWeb login from `ANKIWEB_HKEY` (and `ANKIWEB_ENDPOINT`), when
-    set, whichever the collection."""
+    """The client the app and the CLI use. With `ANKI_REMOTE` set and no `collection` given:
+    a `RemoteAnkiClient` on the instance at that URL (specs/00-overview.md#instances), which
+    opens no file. Otherwise: collection from `collection`, else `ANKI_COLLECTION`, else the
+    only profile's; AnkiWeb login from `ANKIWEB_HKEY` (and `ANKIWEB_ENDPOINT`), when set,
+    whichever the collection; sync delay from `ANKIWEB_SYNC_DELAY` (seconds)."""
     env = os.environ if env is None else env
+    remote = (env.get("ANKI_REMOTE") or "").strip()
+    if remote and not collection:
+        from anki_assistant.remote import RemoteAnkiClient
+
+        return RemoteAnkiClient(remote)
     hkey = (env.get("ANKIWEB_HKEY") or "").strip()
     auth = SyncAuth(hkey=hkey, endpoint=env.get("ANKIWEB_ENDPOINT") or None) if hkey else None
-    return AnkiClient(collection or env.get("ANKI_COLLECTION") or None, auth=auth)
+    return AnkiClient(
+        collection or env.get("ANKI_COLLECTION") or None,
+        auth=auth,
+        sync_delay=float(env.get("ANKIWEB_SYNC_DELAY") or 0),
+    )
 
 
 __all__ = [

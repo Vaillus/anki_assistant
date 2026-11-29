@@ -4,7 +4,7 @@
 
 General terms (*note*, *Anki card*, *note type*, *field*, *cloze*) are defined in [notes.md](./notes.md). Fields are shown through the [display transform](./review.md#rendering).
 
-On the iPhone there is no Anki to review with, and the Mac is often off. The **phone app** is a page of this app, installed on the phone's home screen, that keeps working with no connection to the Mac. Whenever it can reach the Mac it runs a [sync](#sync): what was done on the phone goes to Anki, fresh cards come back.
+On the iPhone there is no Anki to review with. The **phone app** is a page of this app, installed on the phone's home screen, that keeps working with no connection. It is served by the [holding instance](./00-overview.md#instances), on a server that is always on; in this spec, « the Mac » names the machine that instance runs on. Whenever the phone can reach it, it runs a [sync](#sync): what was done on the phone goes to Anki, fresh cards come back.
 
 ```mermaid
 graph LR

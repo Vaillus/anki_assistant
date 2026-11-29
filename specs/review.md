@@ -78,7 +78,7 @@ One `confirm()` dialog states every effect (the number of cards moved and the su
 
 ### Where the app stores it
 
-The app deck order and the labels live in `deck_order.json` at the project root (override with `ANKI_DECK_ORDER`), gitignored, every deck named by its deck id: `order` maps a tree parent's id (`0` for the top of the tree) to the ids of its decks in order, holding only the tree parents that were reordered; `labels` maps a label id to its color and either the group's deck id or its own name; `deck_labels` maps a deck id to the label set on it.
+The app deck order and the labels live in the collection, as one JSON value of its config under the key `ankiAssistantDeckOrder`, so both [instances](./00-overview.md#instances) read the same one: set on the editing instance, it orders the phone batch built by the holding instance. Anki desktop and AnkiMobile carry it without reading it. The app reads it again each time it builds the tree. An older version kept it in `deck_order.json` at the project root (override with `ANKI_DECK_ORDER`): while the collection holds no value, the app copies that file's content into the collection, once, and no longer reads the file afterwards. Every deck is named by its deck id: `order` maps a tree parent's id (`0` for the top of the tree) to the ids of its decks in order, holding only the tree parents that were reordered; `labels` maps a label id to its color and either the group's deck id or its own name; `deck_labels` maps a deck id to the label set on it.
 
 ### Creating a deck
 

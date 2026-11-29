@@ -38,7 +38,7 @@ graph LR
     Gate --> Client
 ```
 
-**Where things are stored.** Anki is the store for notes; `sources.json` is the store for corpora and anchors; `guidelines.md` is the store for the chat's [guidelines](./chat.md#guidelines); `deck_order.json` is the store for the [app deck order and the labels](./review.md#where-the-app-stores-it); `review_log.jsonl` and `mobile_actions.jsonl` hold the phone's [review log](./mobile.md#review-log) and the action ids already synced; the workspace and its conversation live in browser memory and are dropped when the workspace closes. No database.
+**Where things are stored.** Anki is the store for notes, and for the [app deck order and the labels](./review.md#where-the-app-stores-it), kept in the collection's config; `sources.json` is the store for corpora and anchors; `guidelines.md` is the store for the chat's [guidelines](./chat.md#guidelines); `review_log.jsonl` and `mobile_actions.jsonl` hold the phone's [review log](./mobile.md#review-log) and the action ids already synced; the workspace and its conversation live in browser memory and are dropped when the workspace closes. No database.
 
 **Who writes to Anki.** Four paths only: « Keep » in the queue clears a flag ([review.md § Decisions](./review.md#decisions)); turning a group into a label moves the group's own cards to a `misc` sub-deck ([review.md § Labels](./review.md#labels)); the workspace's « Apply » writes all its changes or none, with snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)); a phone [sync](./mobile.md#sync) replays answers, sets or clears the orange flag, suspends, and re-dates replayed cards. The server keeps one snapshot for « Undo last validation ».
 
@@ -46,7 +46,34 @@ graph LR
 
 **Who writes to the vault.** Two operations only, both behind a user click: create a file, replace a passage ([sources.md § Writing to the vault](./sources.md#writing-to-the-vault)).
 
-**Single user, Mac plus phone.** No login. One process listens on two ports, both bound to `127.0.0.1`: the main app on `5070`, the phone app alone on the [phone port](./mobile.md#tailnet-gate) `5071`. Only the phone port is exposed on the tailnet, through `tailscale serve`, and its tailnet gate refuses every request that does not carry the owner's Tailscale login.
+**Single user, two instances.** See [Instances](#instances) below. No login. One process listens on two ports, both bound to `127.0.0.1`: the main app on `5070`, the phone app alone on the [phone port](./mobile.md#tailnet-gate) `5071`. Only the phone port is exposed on the tailnet, through `tailscale serve`, and its tailnet gate refuses every request that does not carry the owner's Tailscale login.
+
+## Instances
+
+An **instance** is one running copy of the app. The app runs as two instances of the same code, told apart by their settings only:
+
+| | Holding instance | Editing instance |
+|---|---|---|
+| Machine | a server that is always on | the Mac that holds the vault |
+| Collection | the only collection file | none: env `ANKI_REMOTE` is the holding instance's URL |
+| What is done there | the [phone app](./mobile.md), [study days](./study.md), the AnkiWeb sync | the flagged queue, the workspace, the chat, the sources, the vault writes |
+| `sources.json`, `guidelines.md`, the vault | absent | present |
+| `review_log.jsonl`, `mobile_actions.jsonl` | present | absent |
+
+There is one collection, so nothing is synced between the two instances: an answer replayed by the holding instance and a note edited on the editing instance are writes to the same file.
+
+A **remote call** is one operation of `AnkiClient` that the editing instance has the holding instance run: `POST /api/anki/call` on the holding instance's main port, with `{ "method", "args", "kwargs" }`, answered with `{ "result" }` or `{ "error": { "type", "message" } }`. On the editing instance, `AnkiClient` is a `RemoteAnkiClient` (`remote.py`): each of its operations is one remote call, so `review.py`, `workspace.py`, the chat's read tools and the deck order work unchanged. Only the **remote operations** can be called: the public methods of `AnkiClient` that read or write the collection, never `login` nor anything private. Values travel as JSON; a call names no class to build beyond the dataclasses `AnkiClient` returns.
+
+What follows from it:
+
+| Situation | What happens |
+|---|---|
+| The holding instance does not answer (the Mac is offline, the tunnel is down) | Every request of the editing instance that needs Anki fails with `502` and « The instance at … does not answer ». Sources stay readable. |
+| An [action](#anki) on the editing instance | Holds nothing: the holding instance opens and closes its file for each remote call. A workspace validation is still all or nothing through its own snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)), but another write, such as a phone sync, can land between two of its calls. |
+| Pictures of a note | Read by a remote call from the holding instance's media folder. |
+| Anki desktop on the Mac | Not involved: the Mac's own Anki profile is another file, which the app no longer reads. It gets the collection only through AnkiWeb, like any other device. |
+
+The editing instance reaches the holding instance's main port through an SSH tunnel; that port stays bound to `127.0.0.1` on the server. An instance with `ANKI_REMOTE` unset and a collection file is a holding instance and can do everything by itself, as before.
 
 ## Anki
 
@@ -71,6 +98,10 @@ The **holding policy** is when the app opens the file and closes it again: it op
 The app and Anki desktop sync with AnkiWeb as **one device**: they share one file, and the sync state (which changes are uploaded, when the last sync ran) lives in that file. Anki marks each change it writes as not yet uploaded, and whoever syncs the file next sends the marked changes and clears the marks, so the two never conflict with each other.
 
 The **AnkiWeb sync** is the sync the app itself runs after an action that wrote (a validation, a flag, a phone sync's replays), so that the other devices get the change within seconds with Anki desktop closed: one `sync_collection` on the still-open collection, then its media, in the background after the reply, then the file is closed. A failed sync (no network, AnkiWeb down) leaves the changes marked; the next sync, the app's or Anki desktop's, sends them, so nothing is lost.
+
+The **sync delay** (env `ANKIWEB_SYNC_DELAY`, seconds, `0` by default) spaces the sync from the write: with a delay, an action that wrote closes the file at once, and one sync runs that many seconds after the last write, on the file opened again for it. Writes that follow each other closely then share one sync and do not wait for one another's. The holding instance sets it, since a workspace validation reaches it as several remote calls, each one an action that wrote; with no delay each would wait for the sync of the one before.
+
+AnkiWeb is a copy of the collection kept outside the server, and the way Anki desktop or AnkiMobile can still read it. The app never needs anything from it.
 
 A CLI command that wrote (`anki edit`, `flag`, `tag`) has no server process to run its sync after it: it waits up to 10 seconds for the sync, then exits. A sync that failed, or did not end within those seconds, is reported on stderr; its changes stay marked for the next sync. `--collection` changes only which file the command opens: the command keeps the AnkiWeb login from `.env` and syncs like any other.
 
@@ -99,7 +130,8 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/models.py` | `Card`, `Note` dataclasses | — |
 | `src/anki_assistant/sources/` | `SourceStore`, corpora, anchors, text extraction, vault writes | [sources.md](./sources.md) |
 | `src/anki_assistant/pdf_cache.py` | Sidecar cache, structural index, Docling extraction | [sources.md](./sources.md) |
-| `src/anki_assistant/deck_order.py` | The app's tree: app deck order, labels, number prefixes, `deck_order.json` | [review.md](./review.md#deck-tree-column-1) |
+| `src/anki_assistant/remote.py` | `RemoteAnkiClient`, remote calls and their wire values | [§ Instances](#instances) |
+| `src/anki_assistant/deck_order.py` | The app's tree: app deck order, labels, number prefixes, their store in the collection's config | [review.md](./review.md#deck-tree-column-1) |
 | `src/anki_assistant/review.py` | Note-level view of a deck, primitive writes, priority queue | [review.md](./review.md), [priority.md](./priority.md) |
 | `src/anki_assistant/workspace.py` | Validation: plan, snapshot, ordered writes, rollback, undo | [workspace.md](./workspace.md) |
 | `src/anki_assistant/chat/` | Prompt assembly, Anthropic call, tools, SSE streaming | [chat.md](./chat.md) |
@@ -107,7 +139,7 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/study.py` | Reviewed and planned cards per Anki day | [study.md](./study.md) |
 | `src/anki_assistant/cli.py` | CLI over the same client (debugging tool, not specced) | — |
 | `src/anki_assistant/web/main.py` | App factories (main app, phone app), static mount, router includes, port dispatch, entry point serving both ports | [mobile.md](./mobile.md#tailnet-gate) |
-| `src/anki_assistant/web/routes_review.py` | `/api/decks`, `/api/notes…`, `/api/notes/priority` | [review.md](./review.md#api), [priority.md](./priority.md#api) |
+| `src/anki_assistant/web/routes_review.py` | `/api/decks`, `/api/notes…`, `/api/notes/priority`, `/api/anki/call` | [review.md](./review.md#api), [priority.md](./priority.md#api) |
 | `src/anki_assistant/web/routes_workspace.py` | `/api/workspace/apply`, `/api/workspace/undo` | [workspace.md](./workspace.md#api) |
 | `src/anki_assistant/web/routes_sources.py` | `/api/sources…`, `/api/vault/notes` | [sources.md](./sources.md#api) |
 | `src/anki_assistant/web/routes_chat.py` | `/api/chat` (SSE) | [chat.md](./chat.md#api) |

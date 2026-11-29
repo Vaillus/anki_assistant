@@ -5,6 +5,12 @@ the notes to rework, the deck's sources (Obsidian notes, PDFs, web pages) side b
 proposes one-click edits. The app opens Anki's collection file itself, through the `anki`
 Python package (the code Anki desktop runs), and syncs it with AnkiWeb after its writes.
 
+It runs as two instances of the same code. The **holding instance**, on a server that is
+always on, has the only collection file and serves the phone app. The **editing instance**,
+on the Mac that holds the vault, opens no collection: with `ANKI_REMOTE` set to the holding
+instance's URL, it has that instance run every Anki operation, and keeps the sources, the
+vault and the chat to itself. See [`specs/00-overview.md` § Instances](specs/00-overview.md#instances).
+
 Behaviour is described in [`specs/`](specs/00-overview.md) (source of truth).
 
 Anki desktop must be **closed** while the app works: Anki opens its collection file with an
@@ -25,6 +31,8 @@ uv run anki login      # once: keeps the AnkiWeb key in .env, so the app syncs a
 | `ANKI_COLLECTION` | the only profile's | Path to `collection.anki2` (e.g. `~/Library/Application Support/Anki2/User 1/collection.anki2`). |
 | `ANKIWEB_HKEY` | unset | The AnkiWeb key `anki login` writes. Unset: no AnkiWeb sync from the app; Anki desktop sends its changes at its next sync. |
 | `ANKIWEB_ENDPOINT` | unset | The AnkiWeb server `anki login` writes when AnkiWeb names one. |
+| `ANKIWEB_SYNC_DELAY` | `0` | Seconds between the last write and its AnkiWeb sync. Set on the holding instance (e.g. `5`). |
+| `ANKI_REMOTE` | unset | URL of the holding instance (e.g. `http://localhost:5072`). Set on the editing instance only: no collection is opened there. |
 
 ## Web interface
 
@@ -43,8 +51,8 @@ them. From a row's right-click menu, set a **label** (a name and a color) on a d
 turn a group such as `courant::01-AI` into one: the group's row leaves the tree and its
 sub-decks take its place, each carrying the label `AI`; its own cards move to a `misc`
 sub-deck in Anki and its corpus is shared with its sub-decks. The order and the labels
-live in `deck_order.json` (gitignored, overridable with `ANKI_DECK_ORDER`), keyed by deck
-id; Anki desktop and AnkiMobile never see them. Note lists, the priority queue and the
+live in the collection's config, keyed by deck id, so both instances read the same ones;
+Anki desktop and AnkiMobile never show them. Note lists, the priority queue and the
 phone app follow the same order.
 
 ## Phone app

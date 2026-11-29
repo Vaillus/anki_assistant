@@ -277,3 +277,49 @@ def test_a_groups_label_removed_in_anki_stays_on_decks_it_is_set_on(store: DeckO
     assert python.label is not None
     assert (python.label.name, python.label.how) == ("AI", "set"), "a label of its own"
     assert store.labels[lid].group is None, "no longer follows the group"
+
+
+# ------------------------------------------------- the store in the collection's config
+
+
+def test_collection_store_keeps_the_order_in_the_collection(tmp_path: Path):
+    from anki_assistant.client import AnkiClient
+    from tests.anki_fixture import new_collection
+
+    anki = AnkiClient(new_collection(tmp_path / "collection.anki2"))
+    for name in ("d", "d::a", "d::b"):
+        anki.create_deck(name)
+    store = do.CollectionDeckOrder(anki)
+    t = build_tree(anki.all_decks(), store)
+    do.move(store, t, t.by_name["d::b"], before=t.by_name["d::a"])
+
+    other = do.CollectionDeckOrder(anki)  # another instance, after a sync of the same file
+    rows = [r.leaf for r in build_tree(anki.all_decks(), other).rows]
+    assert rows.index("b") < rows.index("a")
+    assert anki.get_config(do.CONFIG_KEY)["order"]
+
+
+def test_collection_store_copies_the_old_file_in_once(tmp_path: Path):
+    from anki_assistant.client import AnkiClient
+    from tests.anki_fixture import new_collection
+
+    anki = AnkiClient(new_collection(tmp_path / "collection.anki2"))
+    for name in ("d", "d::a", "d::b"):
+        anki.create_deck(name)
+    by_name = dict(anki.all_decks())
+    legacy = tmp_path / "deck_order.json"
+    file_store = DeckOrderStore(legacy)
+    file_store.order = {by_name["d"]: [by_name["d::b"], by_name["d::a"]]}
+    file_store.save()
+
+    store = do.CollectionDeckOrder(anki, legacy=legacy)
+    rows = [r.leaf for r in build_tree(anki.all_decks(), store).rows]
+    assert rows.index("b") < rows.index("a")
+    assert anki.get_config(do.CONFIG_KEY)["order"] == {
+        str(by_name["d"]): [by_name["d::b"], by_name["d::a"]]
+    }
+
+    file_store.order = {}
+    file_store.save()  # the file no longer counts once the collection holds the store
+    rows = [r.leaf for r in build_tree(anki.all_decks(), store).rows]
+    assert rows.index("b") < rows.index("a")

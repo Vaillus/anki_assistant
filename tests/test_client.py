@@ -4,6 +4,7 @@ temporary collection. No test reaches AnkiWeb: the sync itself is replaced."""
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,22 @@ def test_a_failure_right_after_open_releases_the_file(
     later.start()
     later.join(2)
     assert not later.is_alive(), "the next action got the file"
+
+
+def test_with_a_sync_delay_close_writes_share_one_sync(spy: SyncSpy) -> None:
+    spy.sync_delay = 0.2
+    spy.gate.clear()  # a sync, if one started, would hold the file
+    spy.create_deck("a")
+    spy.create_deck("b")  # does not wait for a sync of the first write
+    assert spy.synced == [], "no sync yet: the file was closed right after each write"
+    spy.gate.set()
+    deadline = time.monotonic() + 3
+    while not spy.synced and time.monotonic() < deadline:
+        time.sleep(0.05)
+    wait_idle(spy)
+    time.sleep(0.3)
+    assert len(spy.synced) == 1, "one sync for both writes"
+    assert spy.deck_names() == ["a", "b"]
 
 
 def test_no_login_no_sync(tmp_path: Path) -> None:

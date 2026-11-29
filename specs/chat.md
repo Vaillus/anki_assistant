@@ -116,6 +116,7 @@ A **proposal** is a structured description of a change — which card, which fie
 | `propose_split`         | A new version on the target (or the card marked deleted when the original is not kept), plus one fragment card per new note. |
 | `propose_create`        | A new draft card. Deck, tags and anchors default to the root's.                                                              |
 | `propose_move`          | The destination deck as a badge on the target card.                                                                          |
+| `propose_delete`        | The target card marked deleted; the user can restore it.                                                                     |
 | `propose_add_source`    | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |
 | `propose_create_source` | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |
 | `propose_edit_source`   | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |

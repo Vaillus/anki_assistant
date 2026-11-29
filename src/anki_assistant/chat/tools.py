@@ -26,6 +26,7 @@ TOOL_KINDS: dict[str, str] = {
     "propose_split": "split",
     "propose_create": "create",
     "propose_move": "move",
+    "propose_delete": "delete",
     "propose_add_source": "add_source",
     "propose_create_source": "create_source",
     "propose_edit_source": "edit_source",
@@ -36,7 +37,9 @@ TOOL_KINDS: dict[str, str] = {
 NEW_SOURCE_KINDS: frozenset[str] = frozenset({"add_source", "create_source"})
 
 #: Proposal tools whose `target` names a card (or a note to add as a card).
-TARGETED: frozenset[str] = frozenset({"propose_edit", "propose_split", "propose_move"})
+TARGETED: frozenset[str] = frozenset(
+    {"propose_edit", "propose_split", "propose_move", "propose_delete"}
+)
 
 #: Read tools, executed server-side through the `read_tools` map given to `stream_chat`.
 #: `add_notes` runs `get_notes` and additionally streams an `added` event.
@@ -134,7 +137,7 @@ def web_tool_defs() -> list[dict[str, Any]]:
 
 
 def proposal_tools() -> list[dict[str, Any]]:
-    """The seven proposal tools. Each call becomes one `proposal` event for the client."""
+    """The proposal tools. Each call becomes one `proposal` event for the client."""
     return [
         {
             "name": "propose_edit",
@@ -247,6 +250,16 @@ def proposal_tools() -> list[dict[str, Any]]:
                 },
                 required=["target", "deck"],
             ),
+        },
+        {
+            "name": "propose_delete",
+            "description": (
+                "Propose deleting a card: the target is marked deleted, and an existing note "
+                "is removed from Anki on validation (a draft is simply never written). The "
+                "user can restore it before applying. To replace a note with better ones, "
+                "prefer propose_split."
+            ),
+            "input_schema": _obj({"target": _TARGET}, required=["target"]),
         },
         {
             "name": "propose_add_source",

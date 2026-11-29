@@ -419,11 +419,6 @@ function wsClick(act, el, e) {
     ws.report = null;
     return draw();
   }
-  if (act === "ws-split" && card && !card.deleted) {
-    S.ws.chatDraft = "split " + card.wid + ": ";
-    S.refocus = "chat";
-    return draw();
-  }
   if (act === "ws-remove" && card) {
     removeCard(card);
     return draw();

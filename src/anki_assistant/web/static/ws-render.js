@@ -144,21 +144,19 @@ function wsCardHtml(c, isFragment, depth, lines) {
         "</span>"
       : "";
   const canInvalidate = !(c.noteId && c.vi === 0);
-  const splitBtn = !c.deleted
-    ? '<button class="ghost small" data-act="ws-split" data-wid="' + c.wid + '" title="ask Claude to split this card">✂</button>'
-    : "";
   const actions =
     (canInvalidate
       ? '<button class="ghost small" data-act="ws-invalidate" data-wid="' + c.wid + '" title="discard this version">discard</button>'
       : "") +
-    (c.noteId
-      ? '<button class="ghost small' + (c.deleted ? "" : " dangerish") + '" data-act="ws-delete" data-wid="' + c.wid + '">' +
+    (c.noteId || c.deleted
+      ? '<button class="ghost small' + (c.deleted ? "" : " dangerish") + '" data-act="ws-delete" data-wid="' + c.wid + '" title="' +
+        (c.deleted ? "undo the deletion" : "delete this note from Anki when the plan is applied") +
+        '">' +
         (c.deleted ? "restore" : "delete") +
         "</button>"
       : "") +
     (c.noteId && !c.deleted ? movePickerHtml(c) : "") +
-    '<button class="ghost small" data-act="ws-remove" data-wid="' + c.wid + '" title="remove this card from the workspace">remove</button>' +
-    splitBtn;
+    '<button class="ghost small" data-act="ws-remove" data-wid="' + c.wid + '" title="remove this card from the workspace">remove</button>';
   const effectiveModel = shownModel(c);
   const modelChanged = c.noteId && effectiveModel !== c.model;
   const parentLabel = isFragment && c.parentWid ? " · fragment of " + c.parentWid : "";

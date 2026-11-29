@@ -387,6 +387,7 @@ def test_tools_are_the_proposals_then_the_read_tools_then_the_web_tools() -> Non
         "propose_split",
         "propose_create",
         "propose_move",
+        "propose_delete",
         "propose_add_source",
         "propose_create_source",
         "propose_edit_source",
@@ -442,6 +443,7 @@ def test_tool_schemas_match_the_spec_tables() -> None:
     assert by_name["propose_edit"]["required"] == ["target", "fields"]
     assert by_name["propose_edit"]["properties"]["target"]["type"] == "string"
     assert by_name["propose_move"]["required"] == ["target", "deck"]
+    assert by_name["propose_delete"]["required"] == ["target"]
     assert "propose_bulk_edit" not in by_name
     assert "source_ids" in by_name["propose_create"]["properties"]
     split_new = by_name["propose_split"]["properties"]["new_notes"]

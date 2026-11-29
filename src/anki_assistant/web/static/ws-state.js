@@ -432,6 +432,11 @@ async function landProposal(input, kind) {
     card.moveTo = inp.deck || null;
     return "→ card " + card.wid + " → " + esc(inp.deck || "?");
   }
+  if (kind === "delete") {
+    const card = await resolveTarget(inp.target);
+    card.deleted = true;
+    return "→ card " + card.wid;
+  }
   throw new Error("unknown proposal: " + kind);
 }
 

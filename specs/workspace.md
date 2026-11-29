@@ -35,7 +35,7 @@ A **card** holds one note and the [versions](#versions) of its fields being prep
 ┌ 1 ──────────────────────────────────────────────────┐
 │ card head                                            │
 │  ● 1 #5262 Cloze  ⚑ to review  ← v1 / 2 →  [discard] │
-│  tags: phd                       [delete] [→ …] [✂] │
+│  tags: phd                       [delete] [→ …]     │
 ├──────────────────────────────────────────────────────┤
 │ card body                                            │
 │                                                      │
@@ -70,7 +70,7 @@ One line, left to right:
 - **⚑ flag toggle** — outlined when off; filled, reading « ⚑ to review », when on.
 - **State badges** — « deleted », « kept », « → deck ».
 - **Version controls** — « ← v2 / 3 → », shown when the card has more than one version.
-- **Actions** — « discard »; « remove », which removes the card from the workspace (and its fragments, when it has any) without touching Anki — a card that was never in the plan stays that way, and a card that was in the plan leaves it; on an existing note, « delete » / « restore » and « move… » (a deck picker); on any card not deleted, **✂**, which starts a split request for the user to complete: « split 1: » is put in the message box, focused.
+- **Actions** — « discard »; « remove », which removes the card from the workspace (and its fragments, when it has any) without touching Anki — a card that was never in the plan stays that way, and a card that was in the plan leaves it; on an existing note, « delete » / « restore » and « move… » (a deck picker); on a deleted draft, « restore ».
 
 The flag toggle is hidden on a deleted card. The clozes that carried the flag in Anki are not shown in the head — the card is drawn as the note will be, resolved — but stay in the user comment's label (« flag reason · c2 ») and keep driving the question state of v0.
 
@@ -89,7 +89,7 @@ Applied at [validation](#validation); reversible until then.
 - **Flag** — whether the note is flagged *after* validation, the ⚑ toggle in the head. **Off** (the default) means resolved. **On** (« to review ») means the note keeps or receives a flag and its `Back Extra` is set to the comment. The root opens off — opening a workspace is resolving the note. Combines with an edit and a move. In the plan and the API, flag on = **deferred** (`defer`).
 - **Kept** — an untouched card (v0, tags unchanged), flagged in Anki, flag off: resolved without being edited — the workspace's « Keep » ([review.md § Decisions](./review.md#decisions)).
 - **Moved** — carries a destination deck. Combines with an edit.
-- **Deleted** — an existing note is removed from Anki; a draft is simply never written. The card is struck through, not editable, and has no flag. A draft is deleted only by being [split](#split).
+- **Deleted** — an existing note is removed from Anki; a draft is simply never written. The card is struck through, not editable, and has no flag. A draft is deleted only by being [split](#split) or by a `propose_delete`.
 
 ### Editing
 
@@ -117,7 +117,7 @@ Fragments are ordinary draft cards afterward: Claude can target one for a retouc
 
 1. **The root**, on opening — absent when the workspace was opened without a note.
 2. **`add_notes`** ([chat.md § Read tools](./chat.md#read-tools)): Claude asks for notes to be shown, typically after a search. The workspace appends one card per note, v0 = the note.
-3. **A proposal on a note not in the workspace** (`propose_edit`, `propose_split`, `propose_move` targeting a note id absent from the cards): the note is fetched, its card added, then the proposal applied to it.
+3. **A proposal on a note not in the workspace** (`propose_edit`, `propose_split`, `propose_move`, `propose_delete` targeting a note id absent from the cards): the note is fetched, its card added, then the proposal applied to it.
 4. **`propose_create`**: a new draft card with no parent; tags and anchors default to the root's unless the proposal gives `source_ids`. When there is no root, the note type (`model`) must be given and tags start empty.
 
 Notes already in the workspace are never added twice. The workspace holds at most **50 cards**; additions that would exceed the cap are refused with an error asking Claude to narrow down.

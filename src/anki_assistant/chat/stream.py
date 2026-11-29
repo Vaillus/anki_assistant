@@ -395,7 +395,7 @@ async def stream_chat(
                     )
                     continue
                 try:
-                    # off the event loop: the call can wait for an AnkiWeb sync to end
+                    # off the event loop: the call can wait for a collection sync to end
                     text = await asyncio.to_thread(tool, tool_input)
                 except Exception as exc:  # noqa: BLE001 — Claude gets the error, not the UI
                     text, failed = f"{type(exc).__name__}: {exc}", True

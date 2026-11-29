@@ -36,8 +36,8 @@ function jsonBody(method, body) {
 
 const q = encodeURIComponent;
 
-/* ---------- sync status (specs/00-overview.md#ankiweb-sync) ----------
-   The app's AnkiWeb sync runs after a write has replied, so its outcome is asked for
+/* ---------- sync status (specs/00-overview.md#collection-sync) ----------
+   The app's collection sync runs after a write has replied, so its outcome is asked for
    separately: after each request (coalesced), and again a few seconds after one that can
    write, once its sync has had time to end. A failed sync shows as a notice at the top. */
 
@@ -62,7 +62,7 @@ async function refreshSyncStatus() {
   } catch (e) {
     return; // the server is down: the request that failed already says so
   }
-  const notice = status && !status.ok ? status.message || "AnkiWeb sync failed" : null;
+  const notice = status && !status.ok ? status.message || "collection sync failed" : null;
   if (notice === S.syncNotice) return;
   S.syncNotice = notice;
   draw();

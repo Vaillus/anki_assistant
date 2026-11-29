@@ -3,13 +3,14 @@
 Efficiently review flagged Anki cards: a local web interface that shows, deck by deck,
 the notes to rework, the deck's sources (Obsidian notes, PDFs, web pages) side by side, and a Claude chat that
 proposes one-click edits. The app opens Anki's collection file itself, through the `anki`
-Python package (the code Anki desktop runs), and syncs it with AnkiWeb after its writes.
+Python package (the code Anki desktop runs), and syncs it with a sync server before it reads
+and after its writes.
 
-It runs as two instances of the same code. The **holding instance**, on a server that is
-always on, has the only collection file and serves the phone app. The **editing instance**,
-on the Mac that holds the vault, opens no collection: with `ANKI_REMOTE` set to the holding
-instance's URL, it has that instance run every Anki operation, and keeps the sources, the
-vault and the chat to itself. See [`specs/00-overview.md` § Instances](specs/00-overview.md#instances).
+It runs as two instances of the same code, each on its own collection file: a **reviews
+instance** on a server that is always on (the phone app) and an **editing instance** on the
+Mac that holds the vault (everything else), which also works with no network. The two sync
+their files through Anki's own sync server, run on the server; AnkiWeb is not used. See
+[`specs/00-overview.md` § Instances](specs/00-overview.md#instances).
 
 Behaviour is described in [`specs/`](specs/00-overview.md) (source of truth).
 
@@ -23,16 +24,24 @@ desktop's version (`26.9.2`); bump both together.
 ```bash
 uv sync
 cp .env.example .env   # then fill in ANTHROPIC_API_KEY for the chat
-uv run anki login      # once: keeps the AnkiWeb key in .env, so the app syncs after its writes
+uv run anki login      # once: keeps the sync key in .env, so the app syncs its collection
 ```
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `ANKI_COLLECTION` | the only profile's | Path to `collection.anki2` (e.g. `~/Library/Application Support/Anki2/User 1/collection.anki2`). |
-| `ANKIWEB_HKEY` | unset | The AnkiWeb key `anki login` writes. Unset: no AnkiWeb sync from the app; Anki desktop sends its changes at its next sync. |
-| `ANKIWEB_ENDPOINT` | unset | The AnkiWeb server `anki login` writes when AnkiWeb names one. |
-| `ANKIWEB_SYNC_DELAY` | `0` | Seconds between the last write and its AnkiWeb sync. Set on the holding instance (e.g. `5`). |
-| `ANKI_REMOTE` | unset | URL of the holding instance (e.g. `http://localhost:5072`). Set on the editing instance only: no collection is opened there. |
+| `ANKI_SYNC_HKEY` | unset | The key `anki login` writes. Unset: no collection sync. |
+| `ANKI_SYNC_ENDPOINT` | unset | URL of the sync server (e.g. `http://127.0.0.1:5073/`). Unset: AnkiWeb. |
+| `ANKI_SYNC_FULL` | `leave` | What to do with a full sync the action in progress did not cause: `leave`, `upload` (editing instance) or `download` (reviews instance). |
+| `ANKI_SYNC_DELAY` | `0` | Seconds between the last write and its collection sync. |
+
+The sync server is Anki's own, part of the `anki` package:
+
+```bash
+SYNC_USER1=<user>:<password> SYNC_BASE=~/anki-sync SYNC_HOST=127.0.0.1 SYNC_PORT=5073 \
+  uv run python -m anki.syncserver
+ANKI_SYNC_ENDPOINT=http://127.0.0.1:5073/ uv run anki login <user>   # on each instance
+```
 
 ## Web interface
 
@@ -51,7 +60,7 @@ them. From a row's right-click menu, set a **label** (a name and a color) on a d
 turn a group such as `courant::01-AI` into one: the group's row leaves the tree and its
 sub-decks take its place, each carrying the label `AI`; its own cards move to a `misc`
 sub-deck in Anki and its corpus is shared with its sub-decks. The order and the labels
-live in the collection's config, keyed by deck id, so both instances read the same ones;
+live in the collection's config, keyed by deck id, so the collection sync carries them between the instances;
 Anki desktop and AnkiMobile never show them. Note lists, the priority queue and the
 phone app follow the same order.
 
@@ -120,14 +129,14 @@ uv run anki tag 1234567890123 -t review
 ```
 
 `--json` on any command gives machine-readable output. `--collection PATH` opens another
-`collection.anki2` than `ANKI_COLLECTION`'s; the command keeps the AnkiWeb login from `.env`.
+`collection.anki2` than `ANKI_COLLECTION`'s; the command keeps the sync server login from `.env`.
 
 Like the web app, the CLI needs Anki desktop closed. A command that wrote (`edit`, `flag`,
-`tag`) waits up to 10 seconds for its AnkiWeb sync before exiting, and says on stderr when
+`tag`) waits up to 10 seconds for its collection sync before exiting, and says on stderr when
 the sync failed or was still running: its changes then go with the next sync.
 
 ```bash
-uv run anki login                         # once: AnkiWeb key into .env (never the password)
+uv run anki login                         # once: sync key into .env (never the password)
 ```
 
 ## Python

@@ -30,7 +30,7 @@ function draw() {
   typesetMath();
 }
 
-/* The last AnkiWeb sync failed: a notice across the top until a sync succeeds. */
+/* The last collection sync failed: a notice across the top until a sync succeeds. */
 function syncNotice() {
   if (!S.syncNotice) return "";
   return '<div class="sync-notice" role="status">' + esc(S.syncNotice) + "</div>";

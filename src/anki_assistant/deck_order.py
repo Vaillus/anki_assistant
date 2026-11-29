@@ -2,9 +2,9 @@
 Spec: specs/review.md#deck-tree-column-1.
 
 Anki keeps every deck name; the app stores its own order and its labels as one JSON value in
-the collection's config, under `CONFIG_KEY` (`CollectionDeckOrder`), so AnkiWeb carries them to
-every instance of the app. Every deck is named by its **deck id**, so a rename made in Anki
-desktop changes nothing here:
+the collection's config, under `CONFIG_KEY` (`CollectionDeckOrder`), so the collection sync
+carries them to every instance of the app. Every deck is named by its **deck id**, so a rename
+made in Anki desktop changes nothing here:
 
     {
       "order": {"1721677596007": [1743424601592, 1730823923348, ...]},
@@ -187,7 +187,7 @@ class DeckOrderStore:
 
 class CollectionDeckOrder(DeckOrderStore):
     """The store kept in the collection's config (specs/review.md#where-the-app-stores-it):
-    read again at each `build_tree`, since an AnkiWeb sync can have brought another
+    read again at each `build_tree`, since a collection sync can have brought another
     instance's version. While the collection holds none, the content of `legacy` (the
     `deck_order.json` of an older version) is copied into it, once."""
 

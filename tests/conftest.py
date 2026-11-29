@@ -4,6 +4,4 @@ collection at a path that does not exist, so that no test can open the user's co
 import os
 
 os.environ["ANKI_COLLECTION"] = "/nonexistent/anki-assistant-tests/collection.anki2"
-os.environ.pop("ANKIWEB_HKEY", None)
-# Set, even empty, so that the `.env` of an instance with no collection cannot fill it in.
-os.environ["ANKI_REMOTE"] = ""
+os.environ.pop("ANKI_SYNC_HKEY", None)

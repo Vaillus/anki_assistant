@@ -1,5 +1,5 @@
-"""Tests for client.py's holding policy and AnkiWeb sync (specs/00-overview.md#anki), on a
-temporary collection. No test reaches AnkiWeb: the sync itself is replaced."""
+"""Tests for client.py's holding policy and collection sync (specs/00-overview.md#anki), on a
+temporary collection. No test reaches the sync server: the sync itself is replaced."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ REQ = SyncCollectionResponse.ChangesRequired
 
 
 class SyncSpy(AnkiClient):
-    """A client whose AnkiWeb sync is recorded instead of sent; `gate` holds it until set."""
+    """A client whose collection sync is recorded instead of sent; `gate` holds it until set."""
 
     def __init__(self, path: Path) -> None:
         super().__init__(path, auth=SyncAuth(hkey="key"))
@@ -165,17 +165,78 @@ def test_full_sync_choice(required: int, at_open: bool, now: bool, choice: str) 
     assert full_sync_choice(required, at_open, now) == choice
 
 
+@pytest.mark.parametrize(
+    ("setting", "required", "at_open", "now", "choice"),
+    [
+        ("download", REQ.NORMAL_SYNC, False, False, "done"),
+        ("download", REQ.FULL_UPLOAD, False, False, "upload"),
+        ("download", REQ.FULL_SYNC, False, True, "upload"),  # the app's own write caused it
+        ("download", REQ.FULL_SYNC, False, False, "download"),  # another instance uploaded
+        ("download", REQ.FULL_DOWNLOAD, False, False, "download"),
+        ("upload", REQ.FULL_SYNC, True, True, "upload"),  # a write made offline caused it
+        ("upload", REQ.FULL_SYNC, False, False, "upload"),
+        ("upload", REQ.FULL_DOWNLOAD, False, False, "download"),  # nothing here to upload
+    ],
+)
+def test_full_sync_choice_follows_the_full_sync_setting(
+    setting: str, required: int, at_open: bool, now: bool, choice: str
+) -> None:
+    assert full_sync_choice(required, at_open, now, setting) == choice
+
+
+def test_an_action_starts_with_a_fetch_once_per_fetch_interval(spy: SyncSpy) -> None:
+    spy.fetch_after = 60.0
+    spy.deck_names()
+    assert len(spy.synced) == 1, "the first action fetches"
+    spy.deck_names()
+    assert len(spy.synced) == 1, "the last sync is recent: no fetch"
+    spy._last_sync_at = time.monotonic() - 61
+    spy.deck_names()
+    assert len(spy.synced) == 2, "the last sync is older than the fetch interval"
+
+
+def test_a_forced_fetch_ignores_the_fetch_interval(spy: SyncSpy) -> None:
+    spy.fetch_after = 60.0
+    spy.deck_names()
+    with spy.action(fetch=True):
+        pass
+    assert len(spy.synced) == 2
+
+
+def test_a_failed_fetch_lets_the_action_run_and_waits_for_the_next_interval(
+    spy: SyncSpy,
+) -> None:
+    spy.fetch_after = 60.0
+    spy.fail = True
+    assert spy.deck_names() is not None, "the action ran on the file as it is"
+    assert spy.last_sync is not None and not spy.last_sync.ok
+    spy.deck_names()
+    assert len(spy.synced) == 1, "no second attempt within the fetch interval"
+
+
+def test_client_from_env_full_sync_setting(tmp_path: Path) -> None:
+    path = str(tmp_path / "c.anki2")
+    plain = anki_client_from_env({"ANKI_COLLECTION": path})
+    assert plain.full_sync == "leave" and plain.fetch_after == 60.0
+    server = anki_client_from_env({"ANKI_COLLECTION": path, "ANKI_SYNC_FULL": "download"})
+    assert server.full_sync == "download"
+    with pytest.raises(Exception, match="ANKI_SYNC_FULL"):
+        anki_client_from_env({"ANKI_COLLECTION": path, "ANKI_SYNC_FULL": "sideways"})
+
+
 def test_full_sync_message() -> None:
-    assert "open Anki desktop" in FULL_SYNC_MESSAGE
+    assert "ANKI_SYNC_FULL" in FULL_SYNC_MESSAGE
 
 
 def test_client_from_env(tmp_path: Path) -> None:
     path = str(tmp_path / "c.anki2")
     plain = anki_client_from_env({"ANKI_COLLECTION": path})
     assert plain.path == Path(path) and plain.auth is None
-    synced = anki_client_from_env({"ANKI_COLLECTION": path, "ANKIWEB_HKEY": "k"})
+    synced = anki_client_from_env({"ANKI_COLLECTION": path, "ANKI_SYNC_HKEY": "k"})
     assert synced.auth is not None and synced.auth.hkey == "k"
     other = str(tmp_path / "other.anki2")
-    chosen = anki_client_from_env({"ANKI_COLLECTION": path, "ANKIWEB_HKEY": "k"}, collection=other)
+    chosen = anki_client_from_env(
+        {"ANKI_COLLECTION": path, "ANKI_SYNC_HKEY": "k"}, collection=other
+    )
     assert chosen.path == Path(other), "--collection wins over ANKI_COLLECTION"
-    assert chosen.auth is not None and chosen.auth.hkey == "k", "and keeps the AnkiWeb key"
+    assert chosen.auth is not None and chosen.auth.hkey == "k", "and keeps the sync key"

@@ -6,12 +6,11 @@ A thin HTTP shell over `review.py`: parse the body, call the pure function, map 
 from __future__ import annotations
 
 import mimetypes
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from anki_assistant import deck_order, remote, review
+from anki_assistant import deck_order, review
 from anki_assistant.client import AnkiClient, SyncStatus
 from anki_assistant.deck_order import DeckOrderStore, LabelInfo
 from anki_assistant.review import (
@@ -352,18 +351,8 @@ def get_media(request: Request, filename: str) -> Response:
     return Response(content=data, media_type=media_type, headers=headers)
 
 
-@router.post("/anki/call")
-def post_remote_call(request: Request, body: dict[str, Any]) -> dict[str, Any]:
-    """One remote call from the instance that holds no collection
-    (specs/00-overview.md#instances)."""
-    try:
-        return remote.serve_call(_anki(request), body)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
 @router.get("/anki/sync")
 def get_sync_status(request: Request) -> SyncStatus:
-    """The sync status of the app's last AnkiWeb sync (specs/00-overview.md#ankiweb-sync),
+    """The sync status of the app's last collection sync (specs/00-overview.md#collection-sync),
     which the main page shows as a notice while it failed. Never opens the collection."""
     return _anki(request).last_sync or SyncStatus(ok=True, message=None)

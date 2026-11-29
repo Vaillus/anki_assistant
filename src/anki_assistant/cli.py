@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -207,17 +208,20 @@ def cmd_source(client: AnkiClient, args: argparse.Namespace) -> None:
 
 
 def cmd_login(client: AnkiClient, args: argparse.Namespace) -> None:
-    """Log in to AnkiWeb once and keep the key it returns in .env (never the password)."""
-    username = args.username or input("AnkiWeb email: ")
-    password = getpass.getpass("AnkiWeb password: ")
-    auth = client.login(username, password)
+    """Log in to the sync server once and keep the key it returns in .env (never the
+    password). The sync server is the one at `--endpoint`, else `ANKI_SYNC_ENDPOINT`, else
+    AnkiWeb."""
+    endpoint = args.endpoint or os.environ.get("ANKI_SYNC_ENDPOINT") or None
+    username = args.username or input("Sync server user: ")
+    password = os.environ.get("ANKI_SYNC_PASSWORD") or getpass.getpass("Sync server password: ")
+    auth = client.login(username, password, endpoint)
     # the .env that `main`'s load_dotenv() reads: found upward from this package, not the cwd
     env = find_dotenv() or str(Path(__file__).resolve().parents[2] / ".env")
     Path(env).touch(exist_ok=True)
-    set_key(env, "ANKIWEB_HKEY", auth.hkey, quote_mode="never")
-    if auth.endpoint:
-        set_key(env, "ANKIWEB_ENDPOINT", auth.endpoint, quote_mode="never")
-    print(f"AnkiWeb key saved in {env}: the app now syncs with AnkiWeb after its writes.")
+    set_key(env, "ANKI_SYNC_HKEY", auth.hkey, quote_mode="never")
+    if auth.endpoint or endpoint:
+        set_key(env, "ANKI_SYNC_ENDPOINT", auth.endpoint or endpoint or "", quote_mode="never")
+    print(f"Sync key saved in {env}: the app now syncs its collection with the sync server.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -293,8 +297,9 @@ def build_parser() -> argparse.ArgumentParser:
     q = ssub.add_parser("missing", help="decks with no source, and broken targets")
     q.set_defaults(func=cmd_source)
 
-    sp = sub.add_parser("login", help="log in to AnkiWeb and keep its key in .env")
-    sp.add_argument("username", nargs="?", help="AnkiWeb email (asked when left out)")
+    sp = sub.add_parser("login", help="log in to the sync server and keep its key in .env")
+    sp.add_argument("username", nargs="?", help="sync server user (asked when left out)")
+    sp.add_argument("--endpoint", help="the sync server's URL (default: $ANKI_SYNC_ENDPOINT)")
     sp.set_defaults(func=cmd_login)
 
     sp = sub.add_parser("tag", help="add (or --remove) tags on notes")
@@ -310,12 +315,12 @@ SYNC_WAIT_SECONDS = 10
 
 
 def _wait_for_sync(client: AnkiClient) -> None:
-    """A command that wrote has no server to run its AnkiWeb sync after it: wait for it a few
+    """A command that wrote has no server to run its collection sync after it: wait for it a few
     seconds, and say on stderr when it failed or is still running at exit."""
     synced = client.wait_for_sync(SYNC_WAIT_SECONDS)
     if not synced:
         print(
-            f"AnkiWeb sync still running after {SYNC_WAIT_SECONDS} s: exiting; "
+            f"collection sync still running after {SYNC_WAIT_SECONDS} s: exiting; "
             "the changes go with the next sync",
             file=sys.stderr,
         )

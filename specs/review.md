@@ -78,7 +78,7 @@ One `confirm()` dialog states every effect (the number of cards moved and the su
 
 ### Where the app stores it
 
-The app deck order and the labels live in the collection, as one JSON value of its config under the key `ankiAssistantDeckOrder`, so both [instances](./00-overview.md#instances) read the same one: set on the editing instance, it orders the phone batch built by the holding instance. Anki desktop and AnkiMobile carry it without reading it. The app reads it again each time it builds the tree. An older version kept it in `deck_order.json` at the project root (override with `ANKI_DECK_ORDER`): while the collection holds no value, the app copies that file's content into the collection, once, and no longer reads the file afterwards. Every deck is named by its deck id: `order` maps a tree parent's id (`0` for the top of the tree) to the ids of its decks in order, holding only the tree parents that were reordered; `labels` maps a label id to its color and either the group's deck id or its own name; `deck_labels` maps a deck id to the label set on it.
+The app deck order and the labels live in the collection, as one JSON value of its config under the key `ankiAssistantDeckOrder`, so the [collection sync](./00-overview.md#collection-sync) carries it between the [instances](./00-overview.md#instances): set on the editing instance, it orders the phone batch built by the reviews instance. Anki desktop and AnkiMobile carry it without reading it. The app reads it again each time it builds the tree. An older version kept it in `deck_order.json` at the project root (override with `ANKI_DECK_ORDER`): while the collection holds no value, the app copies that file's content into the collection, once, and no longer reads the file afterwards. Every deck is named by its deck id: `order` maps a tree parent's id (`0` for the top of the tree) to the ids of its decks in order, holding only the tree parents that were reordered; `labels` maps a label id to its color and either the group's deck id or its own name; `deck_labels` maps a deck id to the label set on it.
 
 ### Creating a deck
 
@@ -168,7 +168,7 @@ All routes are under `/api`. Each request is one action of the [holding policy](
 | `DELETE /api/notes/{id}` | Delete a note |
 | `GET /api/models` | All note types and their field names |
 | `GET /api/media/{filename}` | One file from Anki's media folder, with its content type; 404 when missing or when the name has a path separator |
-| `GET /api/anki/sync` | `{ ok, message }` — the [sync status](./00-overview.md#ankiweb-sync) of the app's last AnkiWeb sync; never opens the collection |
+| `GET /api/anki/sync` | `{ ok, message }` — the [sync status](./00-overview.md#collection-sync) of the app's last collection sync; never opens the collection |
 
 The workspace's own routes (`/api/workspace/…`) are specified in [workspace.md § API](./workspace.md#api).
 

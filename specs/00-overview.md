@@ -28,7 +28,7 @@ The user flags a card during an Anki review when something is wrong with it (too
 graph LR
     UI["Browser · vanilla JS · /static"] --> API["FastAPI · port 5070"]
     API --> Client["AnkiClient (client.py)"] --> Lib["anki library"] --> Col["collection.anki2 · Anki desktop closed"]
-    Lib -- sync after a write --> AW["AnkiWeb"]
+    Lib -- collection sync --> AW["sync server"]
     API --> Sources["SourceStore (sources.py) · sources.json"]
     Sources -- read / create / replace --> Vault["~/Documents/Vault/*.md"]
     Sources --> PDF["PDF files · Docling / pypdf"]
@@ -50,30 +50,22 @@ graph LR
 
 ## Instances
 
-An **instance** is one running copy of the app. The app runs as two instances of the same code, told apart by their settings only:
+An **instance** is one running copy of the app with its own collection file. The app runs as two instances of the same code, told apart by their settings only:
 
-| | Holding instance | Editing instance |
+| | Reviews instance | Editing instance |
 |---|---|---|
 | Machine | a server that is always on | the Mac that holds the vault |
-| Collection | the only collection file | none: env `ANKI_REMOTE` is the holding instance's URL |
-| What is done there | the [phone app](./mobile.md), [study days](./study.md), the AnkiWeb sync | the flagged queue, the workspace, the chat, the sources, the vault writes |
+| What is done there | the [phone app](./mobile.md), [study days](./study.md): every answer is replayed into this instance's collection first | the flagged queue, the workspace, the chat, the sources, the vault writes |
+| Works with no network | — | yes: it edits its own file, and its changes leave at the next [collection sync](#collection-sync) |
 | `sources.json`, `guidelines.md`, the vault | absent | present |
 | `review_log.jsonl`, `mobile_actions.jsonl` | present | absent |
+| [Full-sync setting](#collection-sync) | `download` | `upload` |
 
-There is one collection, so nothing is synced between the two instances: an answer replayed by the holding instance and a note edited on the editing instance are writes to the same file.
+The two instances never call each other. Each syncs its own collection file with the **sync server**: Anki's own sync server (`python -m anki.syncserver`, part of the anki library), run next to the reviews instance and reached by the editing instance through an SSH tunnel. It keeps its own copy of the collection and speaks the protocol AnkiWeb speaks; AnkiWeb itself is not used. Everything one instance must learn from the other travels through it: a card flagged on the phone reaches the editing instance, an edited note reaches the phone's next batch, the app deck order set on the editing instance reaches the batch builder.
 
-A **remote call** is one operation of `AnkiClient` that the editing instance has the holding instance run: `POST /api/anki/call` on the holding instance's main port, with `{ "method", "args", "kwargs" }`, answered with `{ "result" }` or `{ "error": { "type", "message" } }`. On the editing instance, `AnkiClient` is a `RemoteAnkiClient` (`remote.py`): each of its operations is one remote call, so `review.py`, `workspace.py`, the chat's read tools and the deck order work unchanged. Only the **remote operations** can be called: the public methods of `AnkiClient` that read or write the collection, never `login` nor anything private. Values travel as JSON; a call names no class to build beyond the dataclasses `AnkiClient` returns.
+Each instance's collection file is the app's own, not an Anki desktop profile's: Anki desktop is no part of this setup, and the [taking of turns](#anki) described below only matters to an instance pointed at a profile's file.
 
-What follows from it:
-
-| Situation | What happens |
-|---|---|
-| The holding instance does not answer (the Mac is offline, the tunnel is down) | Every request of the editing instance that needs Anki fails with `502` and « The instance at … does not answer ». Sources stay readable. |
-| An [action](#anki) on the editing instance | Holds nothing: the holding instance opens and closes its file for each remote call. A workspace validation is still all or nothing through its own snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)), but another write, such as a phone sync, can land between two of its calls. |
-| Pictures of a note | Read by a remote call from the holding instance's media folder. |
-| Anki desktop on the Mac | Not involved: the Mac's own Anki profile is another file, which the app no longer reads. It gets the collection only through AnkiWeb, like any other device. |
-
-The editing instance reaches the holding instance's main port through an SSH tunnel; that port stays bound to `127.0.0.1` on the server. An instance with `ANKI_REMOTE` unset and a collection file is a holding instance and can do everything by itself, as before.
+Nothing in the code forbids an instance the other's pages: the reviews instance still serves the main app (with no source to show), the editing instance still serves `/m`.
 
 ## Anki
 
@@ -85,38 +77,41 @@ The **collection** is the file Anki desktop keeps for the profile, `collection.a
 
 The **collection lock** is Anki's exclusive hold on a collection file while one process has it open: no other process can open it until it is closed. Anki desktop holds it from the moment the profile is loaded until it is closed, so the app and Anki desktop **take turns** on the file.
 
-The **holding policy** is when the app opens the file and closes it again: it opens it for one **action** — one HTTP request, one CLI command, one chat [read tool](./chat.md#read-tools) call — and closes it when the action is done. Opening takes a few milliseconds. An action that wrote keeps the file open for one more step, its [AnkiWeb sync](#ankiweb-sync), run in the background after the app has replied, and closes it when that sync ends. Another action arriving meanwhile waits for the file, then runs. So:
+The **holding policy** is when the app opens the file and closes it again: it opens it for one **action** — one HTTP request, one CLI command, one chat [read tool](./chat.md#read-tools) call — and closes it when the action is done. Opening takes a few milliseconds. An action that wrote keeps the file open for one more step, its [collection sync](#collection-sync), run in the background after the app has replied, and closes it when that sync ends. Another action arriving meanwhile waits for the file, then runs. So:
 
 | Situation | What happens |
 |---|---|
 | Anki desktop open, the app acts (a click, a phone sync) | The action fails and writes nothing: `503` with `Close Anki desktop first`. Closing Anki desktop and retrying works. |
-| The app running, Anki desktop opened | It opens normally, unless an app action or the AnkiWeb sync after it is running at that instant: then Anki desktop says the collection is already open, and a retry works. |
+| The app running, Anki desktop opened | It opens normally, unless an app action or the collection sync after it is running at that instant: then Anki desktop says the collection is already open, and a retry works. |
 | A phone sync while Anki desktop is open | Fails like any action; the phone keeps its pending actions for the next sync. |
 
-### AnkiWeb sync
+### Collection sync
 
-The app and Anki desktop sync with AnkiWeb as **one device**: they share one file, and the sync state (which changes are uploaded, when the last sync ran) lives in that file. Anki marks each change it writes as not yet uploaded, and whoever syncs the file next sends the marked changes and clears the marks, so the two never conflict with each other.
+The **sync server** is the server an instance syncs its collection file with ([Instances](#instances)): env `ANKI_SYNC_ENDPOINT` is its URL (unset: AnkiWeb). The login is not in the file: `uv run anki login <user>` logs in once and keeps the key the sync server returns in `.env` as `ANKI_SYNC_HKEY`, never the password. Without `ANKI_SYNC_HKEY` an instance runs no collection sync.
 
-The **AnkiWeb sync** is the sync the app itself runs after an action that wrote (a validation, a flag, a phone sync's replays), so that the other devices get the change within seconds with Anki desktop closed: one `sync_collection` on the still-open collection, then its media, in the background after the reply, then the file is closed. A failed sync (no network, AnkiWeb down) leaves the changes marked; the next sync, the app's or Anki desktop's, sends them, so nothing is lost.
+A **collection sync** is one `sync_collection` on the open collection, then its media. It goes both ways: Anki marks each change it writes as not yet sent, and a sync sends the file's marked changes, clears the marks, and receives the changes the other instance sent since this file's last sync. When both instances changed the same note or card, the more recently modified one is kept; changes to different notes or cards are all kept. An instance runs it at two moments:
 
-The **sync delay** (env `ANKIWEB_SYNC_DELAY`, seconds, `0` by default) spaces the sync from the write: with a delay, an action that wrote closes the file at once, and one sync runs that many seconds after the last write, on the file opened again for it. Writes that follow each other closely then share one sync and do not wait for one another's. The holding instance sets it, since a workspace validation reaches it as several remote calls, each one an action that wrote; with no delay each would wait for the sync of the one before.
+- **The fetch**, at the start of an action, before the action reads the file, so that it works on the other instance's changes. An action starts with a fetch when the instance's last sync attempt, successful or not, is older than the **fetch interval** (60 seconds); a workspace validation and its undo start with one whatever its age. The fetch runs inside the request, whose duration it adds to. A failed fetch (no network, sync server down) is recorded as the [sync status](#sync-status) and the action goes on, on the file as it is: this is how the editing instance works with no network.
+- **After a write**, when the action wrote (a validation, a flag, a phone sync's replays), so that the other instance gets the change at its next fetch: in the background after the reply, then the file is closed. A failed sync leaves the changes marked; the next sync sends them, so nothing is lost.
 
-AnkiWeb is a copy of the collection kept outside the server, and the way Anki desktop or AnkiMobile can still read it. The app never needs anything from it.
+The **sync delay** (env `ANKI_SYNC_DELAY`, seconds, `0` by default) spaces the sync after a write from that write: with a delay, an action that wrote closes the file at once, and one sync runs that many seconds after the last write, on the file opened again for it, so writes that follow each other closely share one sync.
 
-A CLI command that wrote (`anki edit`, `flag`, `tag`) has no server process to run its sync after it: it waits up to 10 seconds for the sync, then exits. A sync that failed, or did not end within those seconds, is reported on stderr; its changes stay marked for the next sync. `--collection` changes only which file the command opens: the command keeps the AnkiWeb login from `.env` and syncs like any other.
+A CLI command that wrote (`anki edit`, `flag`, `tag`) has no server process to run its sync after it: it waits up to 10 seconds for the sync, then exits. A sync that failed, or did not end within those seconds, is reported on stderr; its changes stay marked for the next sync. `--collection` changes only which file the command opens: the command keeps the login from `.env` and syncs like any other.
 
-The login is not in the file (Anki desktop keeps its own in its profile). The app logs in once with `uv run anki login`, which keeps the key AnkiWeb returns in `.env` as `ANKIWEB_HKEY` (and `ANKIWEB_ENDPOINT` when AnkiWeb names one), never the password. Without `ANKIWEB_HKEY` the app runs no AnkiWeb sync, and Anki desktop sends the app's changes at its next sync.
-
-A **full sync** replaces one side's whole collection with the other's; Anki requires one after a schema change, such as the note-type change a validation or its undo can make. The app reads whether the file's schema changed since the last sync when it opens the file, before writing:
+A **full sync** replaces one side's whole collection with the other's; Anki requires one after a schema change, such as the note-type change a validation or its undo can make. The app reads whether the file's schema changed since the last sync when it opens the file, before writing. The **full-sync setting** (env `ANKI_SYNC_FULL`: `leave` by default, `upload` or `download`) says what an instance does with a full sync that the action in progress did not cause:
 
 | What the sync answers | What the app does |
 |---|---|
 | no changes, normal sync | Done. |
-| full upload (AnkiWeb holds nothing) | Uploads: nothing to lose. |
-| full sync, schema unchanged at open and changed by the app's write | Uploads: the Mac's file wins; answers given on other devices since the last sync are lost. |
-| full sync otherwise (Anki desktop changed the schema and did not sync, or another device forced it), full download | Sends nothing, and records « AnkiWeb needs a full sync: open Anki desktop to choose » as the sync's status; the app's writes stay in the file, unsent, until Anki desktop settles it. |
+| full upload (the sync server holds nothing) | Uploads: nothing to lose. |
+| full sync, schema unchanged at open and changed by the app's write | Uploads: this instance's file wins. Changes the other instance sent after this instance's last sync are lost; the fetch a validation starts with brings that down to the changes sent during the validation itself. |
+| full sync otherwise — setting `leave` | Sends nothing, and records « The sync server needs a full sync: set ANKI_SYNC_FULL to choose » as the sync's status; the app's writes stay in the file, unsent. |
+| the same — setting `upload` | Uploads: this instance's file replaces the sync server's copy. |
+| the same — setting `download`; or full download with a setting other than `leave` | Downloads: the sync server's copy replaces this instance's file. Changes of this file not yet sent are lost. |
 
-The **sync status** is the outcome of the app's last AnkiWeb sync, kept in memory (and a failure logged in the server's output): ok, or failed with a message — the failure's cause, or « AnkiWeb needs a full sync: open Anki desktop to choose » for the last row above. The sync runs after the reply, so its outcome cannot ride on that reply: `GET /api/anki/sync` returns the status, `{ "ok": true, "message": null }` before any sync. The main app's page asks for it at load and after each of its requests (again a few seconds after a request that can write, once its sync has had time to end), and while the last sync failed it shows a notice with its message across the top of the page, until a later sync succeeds. The phone page shows none: its own sync already reports offline.
+The editing instance takes `upload`: a full sync it did not just cause is one it caused earlier and could not send, a note type changed with no network. The reviews instance never changes the schema, so it takes `download`: after the editing instance uploaded, the reviews instance's next sync replaces its file. Both cases can lose answers given on the phone: the ones sent to the sync server after the editing instance's last fetch, and the ones the reviews instance had not sent yet. They remain in `review_log.jsonl`, and are not replayed again. A note type changed with no network widens that loss to every answer given until the editing instance syncs again.
+
+<a id="sync-status"></a>The **sync status** is the outcome of the instance's last collection sync, a fetch or the sync after a write, kept in memory (and a failure logged in the server's output): ok, or failed with a message. The sync after a write runs after the reply, so its outcome cannot ride on that reply: `GET /api/anki/sync` returns the status, `{ "ok": true, "message": null }` before any sync. The main app's page asks for it at load and after each of its requests (again a few seconds after a request that can write, once its sync has had time to end), and while the last sync failed it shows a notice with its message across the top of the page, until a later sync succeeds. The phone page shows none: its own sync already reports offline.
 
 ### Undo
 
@@ -130,7 +125,6 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/models.py` | `Card`, `Note` dataclasses | — |
 | `src/anki_assistant/sources/` | `SourceStore`, corpora, anchors, text extraction, vault writes | [sources.md](./sources.md) |
 | `src/anki_assistant/pdf_cache.py` | Sidecar cache, structural index, Docling extraction | [sources.md](./sources.md) |
-| `src/anki_assistant/remote.py` | `RemoteAnkiClient`, remote calls and their wire values | [§ Instances](#instances) |
 | `src/anki_assistant/deck_order.py` | The app's tree: app deck order, labels, number prefixes, their store in the collection's config | [review.md](./review.md#deck-tree-column-1) |
 | `src/anki_assistant/review.py` | Note-level view of a deck, primitive writes, priority queue | [review.md](./review.md), [priority.md](./priority.md) |
 | `src/anki_assistant/workspace.py` | Validation: plan, snapshot, ordered writes, rollback, undo | [workspace.md](./workspace.md) |
@@ -139,7 +133,7 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/study.py` | Reviewed and planned cards per Anki day | [study.md](./study.md) |
 | `src/anki_assistant/cli.py` | CLI over the same client (debugging tool, not specced) | — |
 | `src/anki_assistant/web/main.py` | App factories (main app, phone app), static mount, router includes, port dispatch, entry point serving both ports | [mobile.md](./mobile.md#tailnet-gate) |
-| `src/anki_assistant/web/routes_review.py` | `/api/decks`, `/api/notes…`, `/api/notes/priority`, `/api/anki/call` | [review.md](./review.md#api), [priority.md](./priority.md#api) |
+| `src/anki_assistant/web/routes_review.py` | `/api/decks`, `/api/notes…`, `/api/notes/priority` | [review.md](./review.md#api), [priority.md](./priority.md#api) |
 | `src/anki_assistant/web/routes_workspace.py` | `/api/workspace/apply`, `/api/workspace/undo` | [workspace.md](./workspace.md#api) |
 | `src/anki_assistant/web/routes_sources.py` | `/api/sources…`, `/api/vault/notes` | [sources.md](./sources.md#api) |
 | `src/anki_assistant/web/routes_chat.py` | `/api/chat` (SSE) | [chat.md](./chat.md#api) |

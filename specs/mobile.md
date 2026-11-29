@@ -4,7 +4,7 @@
 
 General terms (*note*, *Anki card*, *note type*, *field*, *cloze*) are defined in [notes.md](./notes.md). Fields are shown through the [display transform](./review.md#rendering).
 
-On the iPhone there is no Anki to review with. The **phone app** is a page of this app, installed on the phone's home screen, that keeps working with no connection. It is served by the [holding instance](./00-overview.md#instances), on a server that is always on; in this spec, « the Mac » names the machine that instance runs on. Whenever the phone can reach it, it runs a [sync](#sync): what was done on the phone goes to Anki, fresh cards come back.
+On the iPhone there is no Anki to review with. The **phone app** is a page of this app, installed on the phone's home screen, that keeps working with no connection. It is served by the [reviews instance](./00-overview.md#instances), on a server that is always on; in this spec, « the Mac » names the machine that instance runs on. Whenever the phone can reach it, it runs a [sync](#sync): what was done on the phone goes to Anki, fresh cards come back.
 
 ```mermaid
 graph LR
@@ -180,7 +180,7 @@ One line per answer action, written when the sync first processes it, applied or
 
 ## Sync
 
-A **sync** starts when the page opens and the Mac answers, or with the ⟳ button. On the Mac, in order:
+A **sync** starts when the page opens and the Mac answers, or with the ⟳ button. Like any action, it starts with a [fetch](./00-overview.md#collection-sync) when the last collection sync is older than the fetch interval, so the batch holds the notes as edited on the editing instance. On the Mac, in order:
 
 1. **Order.** The pending actions are applied oldest first (by instant; ties keep the order sent).
 2. **Idempotency.** An action whose id was already processed by an earlier sync is not applied again; it is reported with the status it got then. Every processed action id is recorded in `mobile_actions.jsonl` (gitignored, next to `review_log.jsonl`) with its status, right after it is processed.

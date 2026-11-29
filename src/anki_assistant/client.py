@@ -8,7 +8,7 @@ the profile. The app and Anki desktop take turns.
 
 **Holding policy.** The client opens the file for one action (`action()`, one HTTP request or
 one CLI command) and closes it when the action is done. An action that wrote keeps the file open
-for one AnkiWeb sync, run in the background after the action returned, then closes it. Another
+for one collection sync, run in the background after the action returned, then closes it. Another
 action arriving meanwhile waits for the file. An operation called outside an action is its own
 action. With a **sync delay**, the action that wrote closes the file at once and the sync runs
 that many seconds after the last write, on a file opened for it: writes that follow each other
@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -46,7 +47,9 @@ log = logging.getLogger(__name__)
 ANKI_BASE = Path.home() / "Library" / "Application Support" / "Anki2"
 
 LOCKED_MESSAGE = "Close Anki desktop first"
-FULL_SYNC_MESSAGE = "AnkiWeb needs a full sync: open Anki desktop to choose"
+#: The fetch interval, in seconds (specs/00-overview.md#collection-sync).
+FETCH_INTERVAL = 60.0
+FULL_SYNC_MESSAGE = "The sync server needs a full sync: set ANKI_SYNC_FULL to choose"
 
 _DAY_SECONDS = 86_400
 _RATINGS = {
@@ -123,16 +126,27 @@ class Outcomes:
 
 @dataclass
 class SyncStatus:
-    """The outcome of the last AnkiWeb sync the app ran (None message: no sync yet)."""
+    """The outcome of the last collection sync the app ran (None message: no sync yet)."""
 
     ok: bool
     message: str | None
 
 
-def full_sync_choice(required: int, schema_changed_at_open: bool, schema_changed_now: bool) -> str:
-    """What the app does with AnkiWeb's answer to a sync (specs/00-overview.md#ankiweb-sync):
-    `done`, `upload` (the app's file replaces AnkiWeb's), or `leave` (left to Anki desktop).
-    The app uploads a full sync only when its own write changed the schema."""
+#: The values of the full-sync setting.
+FULL_SYNC_SETTINGS = ("leave", "upload", "download")
+
+
+def full_sync_choice(
+    required: int,
+    schema_changed_at_open: bool,
+    schema_changed_now: bool,
+    setting: str = "leave",
+) -> str:
+    """What the app does with the sync server's answer to a sync
+    (specs/00-overview.md#collection-sync): `done`, `upload` (the app's file replaces the sync
+    server's), `download` (the sync server's replaces the app's) or `leave` (nothing sent).
+    A full sync the app's own write caused is uploaded; any other follows `setting`, the
+    instance's full-sync setting."""
     req = SyncCollectionResponse.ChangesRequired
     if required in (req.NO_CHANGES, req.NORMAL_SYNC):
         return "done"
@@ -140,7 +154,9 @@ def full_sync_choice(required: int, schema_changed_at_open: bool, schema_changed
         return "upload"
     if required == req.FULL_SYNC and not schema_changed_at_open and schema_changed_now:
         return "upload"
-    return "leave"
+    if required == req.FULL_DOWNLOAD and setting != "leave":
+        return "download"  # the file holds nothing to upload
+    return setting
 
 
 def state_seconds(state: SchedulingState) -> int | None:
@@ -171,13 +187,20 @@ class AnkiClient:
         *,
         auth: SyncAuth | None = None,
         sync_delay: float = 0,
+        fetch_after: float | None = None,
+        full_sync: str = "leave",
     ) -> None:
         """`path`: the collection file (`collection.anki2`); None picks the only profile's.
-        `auth`: the AnkiWeb login; None runs no AnkiWeb sync. `sync_delay`: the sync delay in
-        seconds; 0 syncs right after the action that wrote."""
+        `auth`: the login on the sync server; None runs no collection sync. `sync_delay`: the
+        sync delay in seconds; 0 syncs right after the action that wrote. `fetch_after`: the
+        fetch interval in seconds (an action starts with a collection sync when the last one
+        is older); None runs no sync before an action. `full_sync`: the full-sync setting."""
         self.path: Path | None = Path(path) if path else default_collection_path()
         self.auth = auth
         self.sync_delay = sync_delay
+        self.fetch_after = fetch_after
+        self.full_sync = full_sync
+        self._last_sync_at: float | None = None  # monotonic instant of the last sync attempt
         self._sync_timer: threading.Timer | None = None
         #: With a sync delay: the schema state at the open of the first write not yet synced.
         self._unsynced_at_open: bool | None = None
@@ -210,10 +233,12 @@ class AnkiClient:
             raise AnkiError(f"Cannot open {self.path}: {exc}") from exc
 
     @contextmanager
-    def action(self) -> Iterator[Collection]:
+    def action(self, *, fetch: bool = False) -> Iterator[Collection]:
         """Hold the collection for one action: open it now (waiting for another action or its
-        AnkiWeb sync), close it at the end, after one AnkiWeb sync in the background when the
-        action wrote. Nested calls in the same thread share the open collection."""
+        collection sync), close it at the end, after one collection sync in the background when the
+        action wrote. The action starts with a fetch (one collection sync) when the last sync is
+        older than the fetch interval, or whatever its age with `fetch`. Nested calls in the
+        same thread share the open collection."""
         me = threading.get_ident()
         if self._owner == me and self._col is not None:
             self._depth += 1
@@ -231,6 +256,8 @@ class AnkiClient:
         self._col, self._owner, self._depth, self._wrote = col, me, 1, False
         try:
             if self.auth is not None:
+                if self._fetch_due(fetch):
+                    self._record_sync(col, bool(col.schema_changed()))
                 self._schema_changed_at_open = bool(col.schema_changed())
             yield col
         finally:
@@ -249,7 +276,7 @@ class AnkiClient:
                 self._close(col)
 
     def _sync_later(self, schema_changed_at_open: bool) -> None:
-        """Start the sync delay again: one AnkiWeb sync `sync_delay` seconds from now, for
+        """Start the sync delay again: one collection sync `sync_delay` seconds from now, for
         every write since the last sync."""
         if self._unsynced_at_open is None:
             self._unsynced_at_open = schema_changed_at_open
@@ -268,7 +295,7 @@ class AnkiClient:
         try:
             col = self._open()
         except Exception as exc:  # noqa: BLE001 — reported, never raised: no caller
-            self.last_sync = SyncStatus(ok=False, message=f"AnkiWeb sync failed: {exc}")
+            self.last_sync = SyncStatus(ok=False, message=f"collection sync failed: {exc}")
             log.warning("%s", self.last_sync.message)
             self._lock.release()
             return
@@ -276,7 +303,7 @@ class AnkiClient:
         self._sync_and_close(col, at_open)
 
     def wait_for_sync(self, timeout: float) -> bool:
-        """Wait up to `timeout` seconds for the last action's AnkiWeb sync to end (for a
+        """Wait up to `timeout` seconds for the last action's collection sync to end (for a
         process that exits after its action, like the CLI). False: still running."""
         thread = self._sync_thread
         if thread is None:
@@ -292,36 +319,54 @@ class AnkiClient:
         finally:
             self._lock.release()
 
-    def _sync_and_close(self, col: Collection, schema_changed_at_open: bool) -> None:
-        """The background half of a write action: one AnkiWeb sync, then close the file. A
+    def _fetch_due(self, forced: bool) -> bool:
+        """Whether the action that opens the file now starts with a fetch."""
+        if self.fetch_after is None:
+            return False
+        if forced or self._last_sync_at is None:
+            return True
+        return time.monotonic() - self._last_sync_at >= self.fetch_after
+
+    def _record_sync(self, col: Collection, schema_changed_at_open: bool) -> None:
+        """One collection sync of the open collection, its outcome kept as the sync status. A
         failed sync loses nothing: the changes stay marked for the next sync."""
+        self._last_sync_at = time.monotonic()
         try:
             self.last_sync = self._sync(col, schema_changed_at_open)
-        except Exception as exc:  # noqa: BLE001 — reported, never raised: the reply is sent
-            self.last_sync = SyncStatus(ok=False, message=f"AnkiWeb sync failed: {exc}")
+        except Exception as exc:  # noqa: BLE001 — reported, never raised
+            self.last_sync = SyncStatus(ok=False, message=f"collection sync failed: {exc}")
         if not self.last_sync.ok:
             log.warning("%s", self.last_sync.message)
+
+    def _sync_and_close(self, col: Collection, schema_changed_at_open: bool) -> None:
+        """The background half of a write action: one collection sync, then close the file."""
+        self._record_sync(col, schema_changed_at_open)
         self._close(col)
 
     def _sync(self, col: Collection, schema_changed_at_open: bool) -> SyncStatus:
-        """One AnkiWeb sync of the open collection, media included."""
+        """One collection sync of the open collection, media included."""
         auth = self.auth
         if auth is None:
-            return SyncStatus(ok=True, message="AnkiWeb sync off")
+            return SyncStatus(ok=True, message="collection sync off")
         out = col.sync_collection(auth, sync_media=False)
         if out.new_endpoint:
             auth.endpoint = out.new_endpoint
-        choice = full_sync_choice(out.required, schema_changed_at_open, bool(col.schema_changed()))
+        choice = full_sync_choice(
+            out.required, schema_changed_at_open, bool(col.schema_changed()), self.full_sync
+        )
         if choice == "leave":
             return SyncStatus(ok=False, message=FULL_SYNC_MESSAGE)
-        if choice == "upload":
+        if choice in ("upload", "download"):
+            log.warning("full sync: %s of the whole collection", choice)
             col.close_for_full_sync()
-            col.full_upload_or_download(auth=auth, server_usn=out.server_media_usn, upload=True)
+            col.full_upload_or_download(
+                auth=auth, server_usn=out.server_media_usn, upload=choice == "upload"
+            )
             col.reopen(after_full_sync=True)
         col.sync_media(auth)
         while col.media_sync_status().active:
             threading.Event().wait(0.2)
-        return SyncStatus(ok=True, message="synced with AnkiWeb")
+        return SyncStatus(ok=True, message="synced with the sync server")
 
     @contextmanager
     def _use(self, *, write: bool = False) -> Iterator[Collection]:
@@ -335,13 +380,14 @@ class AnkiClient:
                 if write:
                     self._wrote = True
 
-    def login(self, username: str, password: str) -> SyncAuth:
-        """Log in to AnkiWeb; the returned key (`hkey`) is what to keep, never the password."""
+    def login(self, username: str, password: str, endpoint: str | None = None) -> SyncAuth:
+        """Log in to the sync server at `endpoint` (None: AnkiWeb); the returned key (`hkey`)
+        is what to keep, never the password."""
         with self._use() as col:
             try:
-                return col.sync_login(username, password, endpoint=None)
+                return col.sync_login(username, password, endpoint=endpoint)
             except anki.errors.SyncError as exc:
-                raise AnkiError(f"AnkiWeb login failed: {exc}") from exc
+                raise AnkiError(f"sync server login failed: {exc}") from exc
 
     # ----------------------------------------------------------------- decks
 
@@ -355,7 +401,7 @@ class AnkiClient:
             col.set_config(key, value)
 
     def sync_status(self) -> SyncStatus | None:
-        """The outcome of the last AnkiWeb sync (None: no sync yet)."""
+        """The outcome of the last collection sync (None: no sync yet)."""
         return self.last_sync
 
     def deck_names(self) -> list[str]:
@@ -800,7 +846,7 @@ class AnkiClient:
     ) -> None:
         """Change the note's type, fields and tags. Fields are matched to the new type by name,
         case ignored; a field not given is left empty. Cards whose template the new type lacks
-        are removed. A change of type is a schema change: AnkiWeb then needs a full sync."""
+        are removed. A change of type is a schema change: the sync server then needs a full sync."""
         with self._use(write=True) as col:
             note = self._get_note(col, note_id)
             new_type = col.models.by_name(model)
@@ -947,23 +993,22 @@ def _card(card: AnkiCard, note: AnkiNote, deck_name: str) -> Card:
 def anki_client_from_env(
     env: Mapping[str, str] | None = None, *, collection: str | Path | None = None
 ) -> AnkiClient:
-    """The client the app and the CLI use. With `ANKI_REMOTE` set and no `collection` given:
-    a `RemoteAnkiClient` on the instance at that URL (specs/00-overview.md#instances), which
-    opens no file. Otherwise: collection from `collection`, else `ANKI_COLLECTION`, else the
-    only profile's; AnkiWeb login from `ANKIWEB_HKEY` (and `ANKIWEB_ENDPOINT`), when set,
-    whichever the collection; sync delay from `ANKIWEB_SYNC_DELAY` (seconds)."""
+    """The client the app and the CLI use: collection from `collection`, else `ANKI_COLLECTION`,
+    else the only profile's; login on the sync server from `ANKI_SYNC_HKEY` (and
+    `ANKI_SYNC_ENDPOINT`), when set, whichever the collection; sync delay from
+    `ANKI_SYNC_DELAY` (seconds); full-sync setting from `ANKI_SYNC_FULL`."""
     env = os.environ if env is None else env
-    remote = (env.get("ANKI_REMOTE") or "").strip()
-    if remote and not collection:
-        from anki_assistant.remote import RemoteAnkiClient
-
-        return RemoteAnkiClient(remote)
-    hkey = (env.get("ANKIWEB_HKEY") or "").strip()
-    auth = SyncAuth(hkey=hkey, endpoint=env.get("ANKIWEB_ENDPOINT") or None) if hkey else None
+    hkey = (env.get("ANKI_SYNC_HKEY") or "").strip()
+    auth = SyncAuth(hkey=hkey, endpoint=env.get("ANKI_SYNC_ENDPOINT") or None) if hkey else None
+    full_sync = (env.get("ANKI_SYNC_FULL") or "leave").strip().lower()
+    if full_sync not in FULL_SYNC_SETTINGS:
+        raise AnkiError(f"ANKI_SYNC_FULL must be one of {', '.join(FULL_SYNC_SETTINGS)}")
     return AnkiClient(
         collection or env.get("ANKI_COLLECTION") or None,
         auth=auth,
-        sync_delay=float(env.get("ANKIWEB_SYNC_DELAY") or 0),
+        sync_delay=float(env.get("ANKI_SYNC_DELAY") or 0),
+        fetch_after=FETCH_INTERVAL,
+        full_sync=full_sync,
     )
 
 

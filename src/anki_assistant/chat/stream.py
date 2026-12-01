@@ -14,7 +14,7 @@ from typing import Any
 from anki_assistant.sources import new_source_id
 
 from .prompt import build_system
-from .tools import NEW_SOURCE_KINDS, TARGETED, TOOL_KINDS, WEB_RESULTS, tools
+from .tools import IN_WORKSPACE, NEW_SOURCE_KINDS, TARGETED, TOOL_KINDS, WEB_RESULTS, tools
 from .types import (
     CITED_TEXT_CHARS,
     MAX_CARDS,
@@ -216,6 +216,8 @@ class _Roster:
         self.wids = {card.wid for card in cards}
         self.note_ids = {card.note_id for card in cards if card.note_id is not None}
         self.count = len(cards)
+        self._note_of = {card.wid: card.note_id for card in cards}
+        self._parent_of = {card.wid: card.parent_wid for card in cards}
 
     def room_for(self, new_ids: Sequence[int]) -> bool:
         return self.count + len(new_ids) <= MAX_CARDS
@@ -248,6 +250,32 @@ class _Roster:
         if not self.room_for([nid]):
             return _FULL
         self.admit([nid])
+        return None
+
+    def remove(self, target: Any) -> str | None:
+        """Take a card of the workspace and its fragments out; None when done, else the error.
+
+        Only cards the client sent are known by number: drafts made earlier in the turn are not.
+        """
+        text = str(target or "").strip()
+        wid = text if text in self.wids else None
+        if wid is None and text.isdigit():
+            wid = next((w for w, n in self._note_of.items() if n == int(text)), None)
+        if wid is None:
+            return f"not in the workspace: « {text} » (card number or Anki id of a card in it)"
+        gone = {wid}
+        grew = True
+        while grew:
+            more = {w for w, p in self._parent_of.items() if p in gone and w not in gone}
+            gone |= more
+            grew = bool(more)
+        for w in gone:
+            self.wids.discard(w)
+            nid = self._note_of.pop(w, None)
+            if nid is not None:
+                self.note_ids.discard(nid)
+            self._parent_of.pop(w, None)
+        self.count -= len(gone)
         return None
 
 
@@ -364,8 +392,9 @@ async def stream_chat(
                 kind = TOOL_KINDS.get(block.name)
                 tool_input = dict(block.input or {})
                 if kind is not None:
-                    if block.name in TARGETED:
-                        problem = roster.check_target(tool_input.get("target"))
+                    if block.name in TARGETED or block.name in IN_WORKSPACE:
+                        check = roster.check_target if block.name in TARGETED else roster.remove
+                        problem = check(tool_input.get("target"))
                         if problem:
                             results.append(_tool_result(block.id, problem, is_error=True))
                             continue

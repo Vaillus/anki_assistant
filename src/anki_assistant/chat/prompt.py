@@ -46,7 +46,8 @@ propose_create_source, propose_edit_source) instead of describing it in prose. A
 turn may contain several; the same defect on several notes is one propose_edit per note. \
 Each proposal becomes a version or a card that the user reviews, tweaks, or discards, then \
 applies as a batch: you never write to Anki directly. To show the user notes without \
-changing them, add_notes adds them to the workspace.
+changing them, add_notes adds them to the workspace; remove_card takes a card out of it \
+without touching Anki (propose_delete is what deletes a note).
 - The bracketed markers in the history (`[proposal: …]`, `[read: …]`, `[added: …]`) are \
 generated automatically when you call a tool. **Never write them yourself** in your reply: \
 they trigger nothing. For a proposal to take effect, always call the matching tool.

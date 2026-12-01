@@ -437,6 +437,14 @@ async function landProposal(input, kind) {
     card.deleted = true;
     return "→ card " + card.wid;
   }
+  if (kind === "remove") {
+    // Only a card already in the workspace: never fetched (specs/chat.md#proposal-tools).
+    const t = String(inp.target === null || inp.target === undefined ? "" : inp.target).trim();
+    const card = wsCard(t) || (/^\d+$/.test(t) ? wsCardByNote(Number(t)) : null);
+    if (!card) throw new Error("not in the workspace: " + t);
+    removeCard(card);
+    return "→ card " + card.wid;
+  }
   throw new Error("unknown proposal: " + kind);
 }
 

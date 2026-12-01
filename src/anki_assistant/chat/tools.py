@@ -27,6 +27,7 @@ TOOL_KINDS: dict[str, str] = {
     "propose_create": "create",
     "propose_move": "move",
     "propose_delete": "delete",
+    "remove_card": "remove",
     "propose_add_source": "add_source",
     "propose_create_source": "create_source",
     "propose_edit_source": "edit_source",
@@ -40,6 +41,9 @@ NEW_SOURCE_KINDS: frozenset[str] = frozenset({"add_source", "create_source"})
 TARGETED: frozenset[str] = frozenset(
     {"propose_edit", "propose_split", "propose_move", "propose_delete"}
 )
+
+#: Tools whose `target` must already be a card of the workspace (never an addition).
+IN_WORKSPACE: frozenset[str] = frozenset({"remove_card"})
 
 #: Read tools, executed server-side through the `read_tools` map given to `stream_chat`.
 #: `add_notes` runs `get_notes` and additionally streams an `added` event.
@@ -258,6 +262,17 @@ def proposal_tools() -> list[dict[str, Any]]:
                 "is removed from Anki on validation (a draft is simply never written). The "
                 "user can restore it before applying. To replace a note with better ones, "
                 "prefer propose_split."
+            ),
+            "input_schema": _obj({"target": _TARGET}, required=["target"]),
+        },
+        {
+            "name": "remove_card",
+            "description": (
+                "Remove a card from the workspace (its fragments too), right away and without "
+                "touching Anki: its versions and states are dropped, and it leaves the plan. "
+                "Use it to clear cards that are no longer relevant or to make room under the "
+                "cap. The target must be in the workspace. To delete a note from Anki, use "
+                "propose_delete instead."
             ),
             "input_schema": _obj({"target": _TARGET}, required=["target"]),
         },

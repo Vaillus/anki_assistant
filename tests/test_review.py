@@ -501,6 +501,43 @@ def test_render_field_picture_in_cloze():
     )
 
 
+def test_render_field_table_keeps_tags_drops_attributes():
+    raw = (
+        '<div class="context">Plane</div>'
+        '<table style="border-collapse: collapse;" onclick="x()">\n'
+        '<tr><th style="padding: 6px"></th><th>Few</th></tr>\n'
+        "<tr><td><b>Little</b></td><td>{{c1::hashtable}}</td></tr>"
+        "</table>"
+    )
+    assert render_field(raw) == (
+        '<span class="context">Plane</span><br>'
+        "<table><tr><th></th><th>Few</th></tr>"
+        '<tr><td>Little</td><td><span class="cloze" data-n="1">hashtable</span></td></tr>'
+        "</table>"
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr>",  # table never closed
+        "<td>a</td><td>b</td></tr><tr><td>c</td></tr></table>",  # closed, never opened
+        "<table><td>a</td><td>b</td><tr><td>c</td></tr></table>",  # cell outside a row
+    ],
+)
+def test_render_field_ill_formed_table_is_flattened(raw: str):
+    out = render_field(raw)
+    assert "<t" not in out and "</t" not in out
+    assert out.replace("<br>", " ").split() == ["a", "b", "c"]
+
+
+def test_render_field_table_tag_in_cloze_hint():
+    raw = "<table><tr><td>{{c1::a::x</td><td>y}}</td></tr></table>"
+    assert render_field(raw) == (
+        '<table><tr><td><span class="cloze" data-n="1" data-hint="x y">a</span></td></tr></table>'
+    )
+
+
 # --------------------------------------------------------------------------- api
 
 

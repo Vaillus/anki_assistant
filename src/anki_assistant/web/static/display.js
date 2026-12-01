@@ -9,6 +9,52 @@ const _CTX_RE = /^\s*<div\s+class\s*=\s*"context"\s*>([\s\S]*?)<\/div\s*>/i;
    the input, so a note cannot forge it), then swapped for an <img> written here. */
 const _PIC_RE = /\u0000(\d+)\u0000/g;
 
+/* A table tag of the note, opening or closing, with whatever attributes it carries. It is held
+   out of the flatten/escape steps as a NUL marker too, then swapped for the bare tag: the
+   note's attributes never reach the output. */
+const _TABLE_TAG_RE = /<(\/?)(table|thead|tbody|tfoot|tr|th|td)(?=[\s/>])[^>]*>/gi;
+const _TABLE_MARK = "\\u0000(\\/?)(table|thead|tbody|tfoot|tr|th|td)\\u0000";
+/* The elements each table element may sit in; "" is « outside any table ». */
+const _TABLE_PARENTS = {
+  table: ["", "td", "th"],
+  thead: ["table"],
+  tbody: ["table"],
+  tfoot: ["table"],
+  tr: ["table", "thead", "tbody", "tfoot"],
+  td: ["tr"],
+  th: ["tr"],
+};
+
+/* True when the table tags of `t` nest as a browser expects, every one closed. An unclosed or
+   misplaced table tag would change how the browser parses the markup that follows the field,
+   so such a field gets no table at all. */
+function _tablesWellFormed(t) {
+  const stack = [];
+  for (const m of t.matchAll(_TABLE_TAG_RE)) {
+    const name = m[2].toLowerCase();
+    if (m[1]) {
+      if (stack.pop() !== name) return false;
+    } else {
+      if (_TABLE_PARENTS[name].indexOf(stack.length ? stack[stack.length - 1] : "") < 0) return false;
+      stack.push(name);
+    }
+  }
+  return !stack.length;
+}
+
+/* Table tags become markers when the tables are well formed; else one row per line, cells
+   separated by a space. */
+function _holdTables(t) {
+  if (!_tablesWellFormed(t)) {
+    return t.replace(_TABLE_TAG_RE, (_m, close, name) => {
+      if (!close) return "";
+      const n = name.toLowerCase();
+      return n === "tr" ? "\n" : n === "td" || n === "th" ? " " : "";
+    });
+  }
+  return t.replace(_TABLE_TAG_RE, (_m, close, name) => "\u0000" + close + name.toLowerCase() + "\u0000");
+}
+
 function _imgAttr(tag, name) {
   const re = new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\">]+))", "i");
   const m = re.exec(tag);
@@ -47,15 +93,21 @@ function renderField(raw) {
     pictures.push(name);
     return "\u0000" + (pictures.length - 1) + "\u0000";
   });
+  t = _holdTables(t);
   t = t.replace(/<[^>]+>/g, "");
   t = unescapeHtml(t);
   t = esc(t.trim());
   t = t.replace(/\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g, (_m, n, answer, hint) => {
-    // A picture cannot sit inside an attribute.
-    const h = hint ? hint.replace(_PIC_RE, "[image]") : "";
+    // Neither a picture nor a table tag can sit inside an attribute.
+    const h = hint
+      ? hint.replace(_PIC_RE, "[image]").replace(new RegExp("(?:" + _TABLE_MARK + ")+", "g"), " ")
+      : "";
     return `<span class="cloze" data-n="${n}"${h ? ` data-hint="${h}"` : ""}>${answer}</span>`;
   });
   t = t.replace(_PIC_RE, (_m, i) => _pictureTag(pictures[Number(i)]));
+  // Whitespace next to a table tag goes with it: a <br> between two rows would be moved out
+  // of the table by the browser.
+  t = t.replace(new RegExp("\\s*" + _TABLE_MARK + "\\s*", "g"), "<$1$2>");
   let out = t.replace(/\n/g, "<br>");
   if (ctx) {
     const ctxText = esc(unescapeHtml(ctx.replace(/<[^>]+>/g, "")).trim());

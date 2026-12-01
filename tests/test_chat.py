@@ -388,6 +388,7 @@ def test_tools_are_the_proposals_then_the_read_tools_then_the_web_tools() -> Non
         "propose_create",
         "propose_move",
         "propose_delete",
+        "remove_card",
         "propose_add_source",
         "propose_create_source",
         "propose_edit_source",
@@ -444,6 +445,7 @@ def test_tool_schemas_match_the_spec_tables() -> None:
     assert by_name["propose_edit"]["properties"]["target"]["type"] == "string"
     assert by_name["propose_move"]["required"] == ["target", "deck"]
     assert by_name["propose_delete"]["required"] == ["target"]
+    assert by_name["remove_card"]["required"] == ["target"]
     assert "propose_bulk_edit" not in by_name
     assert "source_ids" in by_name["propose_create"]["properties"]
     split_new = by_name["propose_split"]["properties"]["new_notes"]
@@ -1182,3 +1184,49 @@ def test_read_source_reaches_only_the_sources_of_the_decks_corpus(tmp_path: Path
     read = routes_chat.read_tools_for(anki, store, "d", no_source)["read_source"]
     with pytest.raises(KeyError):
         read({"source_id": "pdf000", "pages": "1"})
+
+
+def test_remove_card_takes_a_workspace_card_and_its_fragments_out() -> None:
+    cards = [
+        card(wid="w1", note_id=1),
+        card(wid="w2", note_id=None, parent_wid="w1"),
+        card(wid="w3", note_id=3),
+    ]
+    blocks = [
+        tool_use_block("toolu_r", "remove_card", {"target": "w1"}),
+        # The fragment left with its parent: no longer a target by number.
+        tool_use_block("toolu_e", "propose_edit", {"target": "w2", "fields": {}}),
+        # The note left too: by its Anki id it is a new addition again.
+        tool_use_block("toolu_n", "propose_edit", {"target": "1", "fields": {}}),
+    ]
+    client = FakeAnthropic(
+        [([], final_message(blocks, "tool_use")), ([], final_message([], "end_turn"))]
+    )
+    events = run_chat(client, cards=cards)
+    assert [e.data["kind"] for e in events if e.type == "proposal"] == ["remove", "edit"]
+    results = client.messages.calls[1]["messages"][2]["content"]
+    assert results[0]["content"] == "ok"
+    assert results[1]["is_error"] is True
+    assert results[2]["content"] == "ok"
+
+
+def test_remove_card_never_adds_an_absent_note() -> None:
+    block = tool_use_block("toolu_r", "remove_card", {"target": "424242"})
+    client = _one_tool_turn(block)
+    assert [e.type for e in run_chat(client)] == ["done"]
+    result = _first_result(client)
+    assert result["is_error"] is True
+    assert "424242" in result["content"]
+
+
+def test_remove_card_frees_room_under_the_cap() -> None:
+    full = [card(wid=f"w{i}", note_id=i) for i in range(1, chat.MAX_CARDS + 1)]
+    blocks = [
+        tool_use_block("toolu_r", "remove_card", {"target": "w1"}),
+        tool_use_block("toolu_e", "propose_edit", {"target": "424242", "fields": {}}),
+    ]
+    client = FakeAnthropic(
+        [([], final_message(blocks, "tool_use")), ([], final_message([], "end_turn"))]
+    )
+    events = run_chat(client, cards=full)
+    assert [e.data["kind"] for e in events if e.type == "proposal"] == ["remove", "edit"]

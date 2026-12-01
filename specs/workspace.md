@@ -120,6 +120,8 @@ Fragments are ordinary draft cards afterward: Claude can target one for a retouc
 3. **A proposal on a note not in the workspace** (`propose_edit`, `propose_split`, `propose_move`, `propose_delete` targeting a note id absent from the cards): the note is fetched, its card added, then the proposal applied to it.
 4. **`propose_create`**: a new draft card with no parent; tags and anchors default to the root's unless the proposal gives `source_ids`. When there is no root, the note type (`model`) must be given and tags start empty.
 
+Cards leave the workspace by « remove » or by Claude's `remove_card` ([chat.md § Proposal tools](./chat.md#proposal-tools)); both free room under the cap.
+
 Notes already in the workspace are never added twice. The workspace holds at most **50 cards**; additions that would exceed the cap are refused with an error asking Claude to narrow down.
 
 Notes cannot be added by hand in v1.

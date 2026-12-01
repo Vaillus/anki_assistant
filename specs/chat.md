@@ -117,6 +117,7 @@ A **proposal** is a structured description of a change — which card, which fie
 | `propose_create`        | A new draft card. Deck, tags and anchors default to the root's.                                                              |
 | `propose_move`          | The destination deck as a badge on the target card.                                                                          |
 | `propose_delete`        | The target card marked deleted; the user can restore it.                                                                     |
+| `remove_card`           | The target card taken out of the workspace, with its fragments, like « remove »; Anki is untouched. Not undoable.           |
 | `propose_add_source`    | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |
 | `propose_create_source` | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |
 | `propose_edit_source`   | An inline proposal card in the log (see [Source proposals](#source-proposals)).                                              |
@@ -124,7 +125,7 @@ A **proposal** is a structured description of a change — which card, which fie
 
 Each invocation returns « ok » to Claude immediately — accepting, editing or dropping a version is the user's decision. One turn may contain several proposals; the same defect on several notes is several `propose_edit` calls, one card each.
 
-**Target.** A proposal names its target by workspace number (`"3"`) or Anki note id (a large number). A note id absent from the workspace adds the note as a card first, within the cap. An unknown id is an error result. A `propose_edit` on a deleted card puts the card back: a rewrite supersedes a deletion.
+**Target.** A proposal names its target by workspace number (`"3"`) or Anki note id (a large number). A note id absent from the workspace adds the note as a card first, within the cap. An unknown id is an error result. A `propose_edit` on a deleted card puts the card back: a rewrite supersedes a deletion. `remove_card` only takes a card in the workspace: a note id absent from it is an error result, not an addition. A card removed earlier in the turn is no longer a target by its workspace number.
 
 **Fields.** Field values in proposals are [raw](./notes.md#fields-are-raw-anki-html). On `propose_edit` they are the changed fields only, as complete raw values; the client merges them into the shown version. When `model` names a different [note type](./notes.md#note-type-across-versions), `fields` are the complete set of the target type. On `propose_split`, `original` and each `new_notes` entry carry `model` (the fragment's note type); when it differs from the parent's, `fields` are the complete set of that type (no merge with the parent's fields). The client infers the note type from the fields as a fallback when Claude omits `model`. On `propose_create` every field is given.
 

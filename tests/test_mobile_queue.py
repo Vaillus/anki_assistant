@@ -182,13 +182,19 @@ def test_deck_priority_holds_new_cards_back_on_the_phone() -> None:
     assert ids == [3, 1]
     assert counts == {"new": 1, "learn": 0, "review": 1}
 
-    # Still held back once code's cards of the day are answered: they were answered today.
+    # Once code's cards of the day are answered, ro's card comes in: an answer holds nothing back.
+    state["batch"]["quota"] = [{"review": 2, "new": 2}] * 3
     state["answers"] += [
         {"action_id": "b", "card_id": 1, "at": at(1, 9), "ease": 3, "outcome": 864_000},
         {"action_id": "c", "card_id": 3, "at": at(1, 9), "ease": 3, "outcome": 864_000},
     ]
     ids, _ = queue_ids(state, at(1, 10))
-    assert ids == []
+    assert ids == [2]
+
+    # A new card of a deck before holds nothing back either.
+    state["answers"] = state["answers"][:2]
+    ids, _ = queue_ids(state, at(1, 10))
+    assert ids == [2, 3]
 
     # Code not reached on day 0, nothing answered: the unreached card holds ro back.
     state["answers"] = []

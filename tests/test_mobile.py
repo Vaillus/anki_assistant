@@ -391,26 +391,25 @@ def test_new_cards_wait_while_a_deck_before_is_in_play(anki: PhoneAnki) -> None:
 
 
 def test_new_cards_come_in_once_the_decks_before_are_done(anki: PhoneAnki) -> None:
-    rebuilt_days_only(anki, 10, 5)
+    rebuilt_days_only(anki, 10, 3)
     anki.new_card(deck="courant::code", rel_due=1)
     n_ro = [anki.new_card(deck="courant::ro", queue=0, due=d) for d in (2, 1)]
-    n_zz = anki.new_card(deck="courant::zz", queue=0, due=0)
+    n_zz = [anki.new_card(deck="courant::zz", queue=0, due=d) for d in (0, 5)]
 
     got = [(c.card_id, c.day, c.kind) for c in build(anki).cards if c.kind == "new"]
-    # Day 2: code has nothing left, ro is the new-card deck; zz waits behind ro's new cards.
-    assert got == [(n_ro[1], 2, "new"), (n_ro[0], 2, "new")]
-    assert n_zz not in {c for c, _, _ in got}
+    # Day 2: code has nothing left. ro's new cards come first, and the quota of 3 they leave
+    # unused goes to zz, the next open deck.
+    assert got == [(n_ro[1], 2, "new"), (n_ro[0], 2, "new"), (n_zz[0], 2, "new")]
 
 
-def test_new_cards_wait_on_day0_after_a_deck_before_was_studied_today(anki: PhoneAnki) -> None:
+def test_new_cards_come_in_on_day0_once_a_deck_before_is_done_today(anki: PhoneAnki) -> None:
     anki.set_limits(DECK, review=10, new=5)
     code = anki.new_card(deck="courant::code", rel_due=0)
     n_ro = anki.new_card(deck="courant::ro", queue=0, due=1)
     anki.answer_card(code, 3, answered_at=ms(datetime.now()), time_ms=1000)
 
     got = [(c.card_id, c.day) for c in build(anki).cards]
-    assert (n_ro, 0) not in got, "code was answered today: ro's new cards wait"
-    assert (n_ro, 1) in got
+    assert (n_ro, 0) in got, "code's due cards are answered: ro's new cards come in today"
 
 
 @pytest.mark.parametrize(

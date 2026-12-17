@@ -187,17 +187,13 @@
     returning.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.at - b.at));
 
     /* Deck priority (specs/mobile.md#phone-queue, rule 3): a new card is held back while a deck
-       before its own holds a card of the share, a card returning today or a card answered
-       today. `lead` is the first such deck's rank. */
+       before its own holds a review card of the share or a card returning today from an
+       earlier day's answer; learning cards and same-day returns hold nothing back. `lead` is
+       the first such deck's rank. */
     let lead = Infinity;
     const inPlay = (c) => (lead = Math.min(lead, c.deck_rank || 0));
-    share.forEach(inPlay);
+    share.filter((c) => c.kind === "review").forEach(inPlay);
     returning.forEach((r) => inPlay(r.card));
-    soon.concat(later).forEach((s) => inPlay(s.card));
-    for (const a of state.answers || []) {
-      const c = cardById(state, a.card_id);
-      if (c && visible(c) && ankiDay(a.at, rollover(state)) === t) inPlay(c);
-    }
     const held = (c) => c.kind === "new" && (c.deck_rank || 0) > lead;
 
     /* The day's limits: kept holds the review and new cards that fit. */

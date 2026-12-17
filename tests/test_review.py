@@ -11,11 +11,18 @@ from pathlib import Path
 import pytest
 from anki.collection import Collection
 from anki.decks import DeckId
+from anki.sync import SyncAuth
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from anki_assistant import deck_order, review
-from anki_assistant.client import FULL_SYNC_MESSAGE, AnkiError, CollectionLocked, SyncStatus
+from anki_assistant.client import (
+    FULL_SYNC_MESSAGE,
+    AnkiError,
+    CollectionFacts,
+    CollectionLocked,
+    SyncStatus,
+)
 from anki_assistant.deck_order import DeckOrderStore, LabelRefused
 from anki_assistant.sources import Source, SourceStore
 from anki_assistant.web.render import render_field
@@ -818,7 +825,29 @@ def test_client_note_type_reads_fields_templates_and_css(anki: TempAnki):
 
 
 def test_api_sync_status(api: TestClient, anki: TempAnki):
-    assert api.get("/api/anki/sync").json() == {"ok": True, "message": None}
+    assert api.get("/api/anki/sync").json() == {"ok": True, "message": None, "full_sync": None}
 
-    anki.last_sync = SyncStatus(ok=False, message=FULL_SYNC_MESSAGE)
-    assert api.get("/api/anki/sync").json() == {"ok": False, "message": FULL_SYNC_MESSAGE}
+    facts = CollectionFacts(notes=3, cards=4, last_review=1700000000000, unsent=2)
+    anki.last_sync = SyncStatus(ok=False, message=FULL_SYNC_MESSAGE, full_sync=facts)
+    assert api.get("/api/anki/sync").json() == {
+        "ok": False,
+        "message": FULL_SYNC_MESSAGE,
+        "full_sync": {"notes": 3, "cards": 4, "last_review": 1700000000000, "unsent": 2},
+    }
+
+
+def test_api_full_sync_choice(api: TestClient, anki: TempAnki, monkeypatch: pytest.MonkeyPatch):
+    assert api.post("/api/anki/sync/full", json={"direction": "upload"}).status_code == 409
+    assert api.post("/api/anki/sync/full", json={"direction": "sideways"}).status_code == 422
+
+    anki.auth = SyncAuth(hkey="key")
+    chosen: list[str] = []
+
+    def resolve(direction: str) -> SyncStatus:
+        chosen.append(direction)
+        return SyncStatus(ok=True, message="synced")
+
+    monkeypatch.setattr(anki, "resolve_full_sync", resolve)
+    res = api.post("/api/anki/sync/full", json={"direction": "download"})
+    assert res.status_code == 200 and res.json()["ok"] is True
+    assert chosen == ["download"]

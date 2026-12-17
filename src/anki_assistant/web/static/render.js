@@ -31,9 +31,22 @@ function draw() {
 }
 
 /* The last collection sync failed: a notice across the top until a sync succeeds. */
+/* What this instance's file holds and the two directions of a full-sync choice. */
+function fullSyncChoice() {
+  const f = S.syncFull;
+  if (!f) return "";
+  const last = f.last_review ? new Date(f.last_review).toLocaleString() : "none";
+  return (
+    '<button data-act="full-sync" data-direction="upload">Send this collection</button>' +
+    '<button data-act="full-sync" data-direction="download">Take the sync server\'s</button>' +
+    " this collection: " + f.notes + " notes, " + f.cards + " cards, last review " + esc(last) +
+    ", " + f.unsent + " changes not sent"
+  );
+}
+
 function syncNotice() {
   if (!S.syncNotice) return "";
-  return '<div class="sync-notice" role="status">' + esc(S.syncNotice) + "</div>";
+  return '<div class="sync-notice" role="status">' + esc(S.syncNotice) + fullSyncChoice() + "</div>";
 }
 
 function captureScroll(root) {

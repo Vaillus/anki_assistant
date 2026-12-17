@@ -49,7 +49,9 @@ ANKI_BASE = Path.home() / "Library" / "Application Support" / "Anki2"
 LOCKED_MESSAGE = "Close Anki desktop first"
 #: The fetch interval, in seconds (specs/00-overview.md#collection-sync).
 FETCH_INTERVAL = 60.0
-FULL_SYNC_MESSAGE = "The sync server needs a full sync: set ANKI_SYNC_FULL to choose"
+FULL_SYNC_MESSAGE = "The sync server needs a full sync: choose which collection to keep"
+#: The directions of a full-sync choice.
+FULL_SYNC_DIRECTIONS = ("upload", "download")
 
 _DAY_SECONDS = 86_400
 _RATINGS = {
@@ -125,11 +127,25 @@ class Outcomes:
 
 
 @dataclass
+class CollectionFacts:
+    """What a collection file holds, shown to the user who makes a full-sync choice."""
+
+    notes: int
+    cards: int
+    #: Instant of the last review, ms since epoch; None when the file holds no review.
+    last_review: int | None
+    #: Notes, cards and reviews changed in this file and not sent to the sync server yet.
+    unsent: int
+
+
+@dataclass
 class SyncStatus:
-    """The outcome of the last collection sync the app ran (None message: no sync yet)."""
+    """The outcome of the last collection sync the app ran (None message: no sync yet).
+    `full_sync`: what the file holds, while the instance waits for a full-sync choice."""
 
     ok: bool
     message: str | None
+    full_sync: CollectionFacts | None = None
 
 
 #: The values of the full-sync setting.
@@ -157,6 +173,22 @@ def full_sync_choice(
     if required == req.FULL_DOWNLOAD and setting != "leave":
         return "download"  # the file holds nothing to upload
     return setting
+
+
+def _facts(col: Collection) -> CollectionFacts:
+    db = col.db
+    assert db is not None
+    unsent = sum(
+        int(db.scalar(f"select count(*) from {table} where usn = -1") or 0)
+        for table in ("notes", "cards", "revlog")
+    )
+    last_review = db.scalar("select max(id) from revlog")
+    return CollectionFacts(
+        notes=col.note_count(),
+        cards=col.card_count(),
+        last_review=int(last_review) if last_review else None,
+        unsent=unsent,
+    )
 
 
 def state_seconds(state: SchedulingState) -> int | None:
@@ -189,17 +221,22 @@ class AnkiClient:
         sync_delay: float = 0,
         fetch_after: float | None = None,
         full_sync: str = "leave",
+        backup_dir: str | Path | None = None,
     ) -> None:
         """`path`: the collection file (`collection.anki2`); None picks the only profile's.
         `auth`: the login on the sync server; None runs no collection sync. `sync_delay`: the
         sync delay in seconds; 0 syncs right after the action that wrote. `fetch_after`: the
         fetch interval in seconds (an action starts with a collection sync when the last one
-        is older); None runs no sync before an action. `full_sync`: the full-sync setting."""
+        is older); None runs no sync before an action. `full_sync`: the full-sync setting.
+        `backup_dir`: the backup folder; None makes no backup."""
         self.path: Path | None = Path(path) if path else default_collection_path()
         self.auth = auth
         self.sync_delay = sync_delay
         self.fetch_after = fetch_after
         self.full_sync = full_sync
+        self.backup_dir: Path | None = Path(backup_dir).expanduser() if backup_dir else None
+        #: The full-sync choice of the sync in progress (set and cleared under the lock).
+        self._chosen: str | None = None
         self._last_sync_at: float | None = None  # monotonic instant of the last sync attempt
         self._sync_timer: threading.Timer | None = None
         #: With a sync delay: the schema state at the open of the first write not yet synced.
@@ -255,6 +292,10 @@ class AnkiClient:
             raise
         self._col, self._owner, self._depth, self._wrote = col, me, 1, False
         try:
+            try:
+                self._backup(col, force=False)
+            except Exception as exc:  # noqa: BLE001 — the action goes on without it
+                log.warning("backup failed: %s", exc)
             if self.auth is not None:
                 if self._fetch_due(fetch):
                     self._record_sync(col, bool(col.schema_changed()))
@@ -301,6 +342,40 @@ class AnkiClient:
             return
         self._unsynced_at_open = None
         self._sync_and_close(col, at_open)
+
+    def _backup(self, col: Collection, *, force: bool) -> None:
+        """One backup of the open collection into the backup folder
+        (specs/00-overview.md#backups). Anki skips it when the collection did not change
+        since the last backup, and, unless `force`, when that backup is under 30 minutes
+        old; it thins the folder itself."""
+        if self.backup_dir is None:
+            return
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        col.create_backup(backup_folder=str(self.backup_dir), force=force, wait_for_completion=True)
+
+    def resolve_full_sync(self, direction: str) -> SyncStatus:
+        """One collection sync run with a full-sync choice (`upload` or `download`): a full
+        sync the sync server asks for goes that way. Returns the sync status."""
+        if direction not in FULL_SYNC_DIRECTIONS:
+            raise ValueError(f"direction must be one of {', '.join(FULL_SYNC_DIRECTIONS)}")
+        if self.auth is None:
+            raise AnkiError("No sync login: this instance runs no collection sync")
+        self._lock.acquire()
+        try:
+            col = self._open()
+        except BaseException:
+            self._lock.release()
+            raise
+        self._chosen = direction
+        try:
+            self._record_sync(col, bool(col.schema_changed()))
+            if self.last_sync is not None and self.last_sync.ok:
+                self._unsynced_at_open = None  # sent by an upload, or gone with a download
+        finally:
+            self._chosen = None
+            self._close(col)
+        assert self.last_sync is not None
+        return self.last_sync
 
     def wait_for_sync(self, timeout: float) -> bool:
         """Wait up to `timeout` seconds for the last action's collection sync to end (for a
@@ -354,9 +429,12 @@ class AnkiClient:
         choice = full_sync_choice(
             out.required, schema_changed_at_open, bool(col.schema_changed()), self.full_sync
         )
+        if choice != "done" and self._chosen is not None:
+            choice = self._chosen
         if choice == "leave":
-            return SyncStatus(ok=False, message=FULL_SYNC_MESSAGE)
+            return SyncStatus(ok=False, message=FULL_SYNC_MESSAGE, full_sync=_facts(col))
         if choice in ("upload", "download"):
+            self._backup(col, force=True)
             log.warning("full sync: %s of the whole collection", choice)
             col.close_for_full_sync()
             col.full_upload_or_download(
@@ -996,19 +1074,29 @@ def anki_client_from_env(
     """The client the app and the CLI use: collection from `collection`, else `ANKI_COLLECTION`,
     else the only profile's; login on the sync server from `ANKI_SYNC_HKEY` (and
     `ANKI_SYNC_ENDPOINT`), when set, whichever the collection; sync delay from
-    `ANKI_SYNC_DELAY` (seconds); full-sync setting from `ANKI_SYNC_FULL`."""
+    `ANKI_SYNC_DELAY` (seconds); full-sync setting from `ANKI_SYNC_FULL`; backup folder from
+    `ANKI_BACKUP_DIR`, else `backups` beside the collection file. With a sync login, the
+    collection must be named: no fallback on the only profile's."""
     env = os.environ if env is None else env
     hkey = (env.get("ANKI_SYNC_HKEY") or "").strip()
+    named = collection or env.get("ANKI_COLLECTION") or None
+    if hkey and named is None:
+        raise AnkiError(
+            "ANKI_SYNC_HKEY is set: name this instance's collection file with ANKI_COLLECTION"
+        )
     auth = SyncAuth(hkey=hkey, endpoint=env.get("ANKI_SYNC_ENDPOINT") or None) if hkey else None
     full_sync = (env.get("ANKI_SYNC_FULL") or "leave").strip().lower()
     if full_sync not in FULL_SYNC_SETTINGS:
         raise AnkiError(f"ANKI_SYNC_FULL must be one of {', '.join(FULL_SYNC_SETTINGS)}")
+    path = Path(named) if named else default_collection_path()
+    backup_dir = env.get("ANKI_BACKUP_DIR") or (path.parent / "backups" if path else None)
     return AnkiClient(
-        collection or env.get("ANKI_COLLECTION") or None,
+        path,
         auth=auth,
         sync_delay=float(env.get("ANKI_SYNC_DELAY") or 0),
         fetch_after=FETCH_INTERVAL,
         full_sync=full_sync,
+        backup_dir=backup_dir,
     )
 
 
@@ -1021,6 +1109,8 @@ __all__ = [
     "Outcomes",
     "QueuedCard",
     "Replay",
+    "CollectionFacts",
+    "FULL_SYNC_DIRECTIONS",
     "SyncStatus",
     "anki_client_from_env",
     "default_collection_path",

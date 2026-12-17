@@ -382,12 +382,11 @@ def test_new_cards_wait_while_a_deck_before_is_in_play(anki: PhoneAnki) -> None:
     anki.new_card(deck="courant::ro", rel_due=1)  # a review of a later deck blocks nothing
 
     got = [(c.card_id, c.day, c.kind) for c in build(anki).cards]
-    # Day 1: code is in play and has a new card, ro's new cards wait. Day 2: code is still in
-    # play (interday learning). The new quota of 5 stays unused.
-    assert [(c, d) for c, d, k in got if k == "new"] == [(n_code, 1)]
+    # Day 1: code is in play (a review due) and has a new card, ro's new cards wait. Day 2:
+    # code holds only an interday learning card, which holds nothing back.
+    news = [(c, d) for c, d, k in got if k == "new"]
+    assert news == [(n_code, 1), (n_ro[0], 2), (n_ro[1], 2), (n_zz, 2)]
     assert {code, learn} <= {c for c, _, _ in got}
-    assert not set(n_ro) & {c for c, _, _ in got}
-    assert n_zz not in {c for c, _, _ in got}
 
 
 def test_new_cards_come_in_once_the_decks_before_are_done(anki: PhoneAnki) -> None:

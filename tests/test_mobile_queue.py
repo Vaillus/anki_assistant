@@ -196,6 +196,13 @@ def test_deck_priority_holds_new_cards_back_on_the_phone() -> None:
     ids, _ = queue_ids(state, at(1, 10))
     assert ids == [2, 3]
 
+    # Nor does a same-day return: code's new card answered Again comes back in 10 minutes.
+    state["answers"].append(
+        {"action_id": "c", "card_id": 3, "at": at(1, 10), "ease": 1, "outcome": 600}
+    )
+    ids, _ = queue_ids(state, at(1, 10) + 60_000)
+    assert ids == [2]
+
     # Code not reached on day 0, nothing answered: the unreached card holds ro back.
     state["answers"] = []
     ids, _ = queue_ids(state, at(1, 9))

@@ -288,7 +288,7 @@ def _select(
         interday = sorted((c for c in pool if c.queue == 3), key=interday_key)
         reviews = sorted((c for c in pool if c.queue == 2), key=review_key)
         news = [c for c in new_cards if c.card_id not in taken]
-        news = _from_open_decks(news, {c.deck_name for c in pool}, deck_key)
+        news = _from_open_decks(news, {c.deck_name for c in reviews}, deck_key)
         # Interday learning takes the review quota before the reviews (Anki's v3 scheduler).
         room = max(quota.review, 0)
         intra: list[tuple[Card, CardKind]] = [(c, "learn") for c in intraday]

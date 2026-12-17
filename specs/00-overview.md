@@ -131,8 +131,8 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 
 | Path | Role | Spec |
 |---|---|---|
-| `src/anki_assistant/client.py` | `AnkiClient`: the collection through the anki library, holding policy | [§ Anki](#anki) |
-| `src/anki_assistant/models.py` | `Card`, `Note` dataclasses | — |
+| `src/anki_assistant/client.py` | `AnkiClient`: the collection through the anki library, holding policy; the flag messages' store in the collection's config | [§ Anki](#anki), [notes.md](./notes.md#flag-message) |
+| `src/anki_assistant/models.py` | `Card`, `Note`, `FlagMessage` dataclasses | — |
 | `src/anki_assistant/sources/` | `SourceStore`, corpora, anchors, text extraction, vault writes | [sources.md](./sources.md) |
 | `src/anki_assistant/pdf_cache.py` | Sidecar cache, structural index, Docling extraction | [sources.md](./sources.md) |
 | `src/anki_assistant/deck_order.py` | The app's tree: app deck order, labels, number prefixes, their store in the collection's config | [review.md](./review.md#deck-tree-column-1) |

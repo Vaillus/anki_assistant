@@ -221,10 +221,9 @@ function wsCardHtml(c, isFragment, depth, lines) {
 /* The note's flag messages, read-only, flag on or off (specs/workspace.md#card-body). */
 function wsFlagMessagesHtml(c) {
   if (!c.flagMessages || !c.flagMessages.length) return "";
-  const labelled = new Set(c.flagMessages.map((m) => m.ord)).size > 1 || c.flaggedClozes.length > 1;
   return (
     '<div class="reason"><span class="reason-label">flag messages</span>' +
-    flagMessagesHtml(c.flagMessages, labelled) +
+    flagMessagesHtml(c.flagMessages, c.nCards > 1) +
     "</div>"
   );
 }

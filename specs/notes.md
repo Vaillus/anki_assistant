@@ -55,7 +55,7 @@ A card's list follows its flag:
 
 Emptying writes an empty list rather than removing the key, so that the emptying travels through the sync like any other change of value. A key whose card no longer exists stays, empty or not, and is never read.
 
-The flag messages of a note are those of its flagged cards, in the order of their instants. They are shown, and sent to Claude, next to the [reason](#reason-back-extra), each prefixed with its card's cloze label when the note is a Cloze (`c2`) and its date: [review.md § Rendering](./review.md#rendering), [workspace.md § Card body](./workspace.md#card-body), [chat.md § What Claude sees](./chat.md#what-claude-sees). They are read-only everywhere: the user changes them by flagging again, and removes them by clearing the flag.
+The flag messages of a note are those of its flagged cards, in the order of their instants. They are shown, and sent to Claude, next to the [reason](#reason-back-extra), each prefixed with its card's label (`c2`, the card's ordinal + 1) when the note has several cards, and its date: [review.md § Rendering](./review.md#rendering), [workspace.md § Card body](./workspace.md#card-body), [chat.md § What Claude sees](./chat.md#what-claude-sees). They are read-only everywhere: the user changes them by flagging again, and removes them by clearing the flag.
 
 ## Field syntax
 

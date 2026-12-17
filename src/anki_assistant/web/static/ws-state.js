@@ -23,6 +23,7 @@ function cardFromNote(n, parentWid) {
     ankiFlagged: !!n.flagged,
     reason: n.reason || "",
     flagMessages: n.flag_messages || [],
+    nCards: nCards(n),
     anchors: null, // [source id] once fetched
     versions: [{ fields: Object.assign({}, n.fields || {}), by: "anki" }],
     vi: 0,

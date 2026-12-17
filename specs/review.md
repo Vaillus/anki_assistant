@@ -103,7 +103,7 @@ Each note shows three things, top to bottom:
 
 1. **Identity line** — short id (`#` + last 4 digits), note type, card count, tags. Flagged notes get a flag badge and a "keep" control. When the note is a flagged Cloze, the badge names the flagged cards ("⚑ c2", one label per flagged card).
 2. **Fields** — every field except `Back Extra`, rendered through the [display transform](#rendering). Flagged Cloze notes are shown with their flagged clozes hidden by default (see [Question state](#question-state)).
-3. **Reason callout** — when the note is flagged and its [reason](./notes.md#reason-back-extra) or its [flag messages](./notes.md#flag-message) are non-empty, a labelled block below the fields shows the reason, then one line per flag message: cloze label on a Cloze (`c2`), date and time (`17/12 14:05`), text. This is the only place `Back Extra` appears in the queue. Shown regardless of question state.
+3. **Reason callout** — when the note is flagged and its [reason](./notes.md#reason-back-extra) or its [flag messages](./notes.md#flag-message) are non-empty, a labelled block below the fields shows the reason, then one line per flag message: card label when the note has several cards (`c2`), date and time (`17/12 14:05`), text. This is the only place `Back Extra` appears in the queue. Shown regardless of question state.
 
 ## Question state
 

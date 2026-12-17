@@ -239,6 +239,37 @@ def create_deck(client: AnkiClient, name: str) -> str:
     return name
 
 
+class DeckRenameRefused(ValueError):
+    """A rename the app refuses (specs/review.md#renaming-a-deck); the message says why."""
+
+
+def rename_deck(
+    client: AnkiClient,
+    store: SourceStore,
+    deck_id: int,
+    name: str,
+    *,
+    protected: Iterable[str | None] = (),
+) -> str:
+    """Rename a deck and its sub-decks in Anki, then carry their corpora to the new names.
+    Returns the new name as Anki stores it. Raises KeyError for an unknown deck id."""
+    names = {did: deck for deck, did in client.all_decks()}
+    old = names[deck_id]
+    name = name.strip()
+    if not name or name == old:
+        return old
+    if name in names.values():
+        raise DeckAlreadyExists("Ce paquet existe déjà")
+    if name.startswith(old + "::"):
+        raise DeckRenameRefused("Un paquet ne peut pas aller sous lui-même")
+    for fixed in _protected(protected):
+        if fixed == old or fixed.startswith(old + "::"):
+            raise DeckRenameRefused(f"{fixed} est nommé dans les réglages de l'instance")
+    new = client.rename_deck(deck_id, name)
+    store.rename_deck(old, new)
+    return new
+
+
 def delete_deck(client: AnkiClient, name: str) -> None:
     """Delete a deck and its cards."""
     client.delete_deck(name, cards_too=True)

@@ -100,6 +100,7 @@ const API = {
   decks: () => jfetch("/api/decks"),
   createDeck: (name) => jfetch("/api/decks", jsonBody("POST", { name })),
   deleteDeck: (name) => jfetch("/api/decks?name=" + q(name), { method: "DELETE" }),
+  renameDeck: (deckId, name) => jfetch("/api/decks/rename", jsonBody("POST", { deck_id: deckId, name })),
   // the app's tree (specs/review.md#deck-tree-column-1)
   moveDeck: (body) => jfetch("/api/decks/move", jsonBody("POST", body)),
   setDeckLabel: (body) => jfetch("/api/decks/label", jsonBody("PUT", body)),

@@ -78,7 +78,7 @@ The flag toggle is hidden on a deleted card. The clozes that carried the flag in
 
 Fields are rendered with the display renderer ([review.md § Rendering](./review.md#rendering)). The original version from Anki (**v0**) is shown in question state: flagged clozes hidden, « Reveal » to show them, as in the queue ([review.md § Question state](./review.md#question-state)). Every other version is shown in full.
 
-The **user comment** sits at the bottom, under the fields, in every version — the queue's reason callout ([review.md § Rendering](./review.md#rendering)), writable here. When the flag is off it is read-only and shows the reason as v0 held it ([notes.md § Reason](./notes.md#reason-back-extra)), with the flagged clozes in its label.
+The **user comment** sits at the bottom, under the fields, in every version — the queue's reason callout ([review.md § Rendering](./review.md#rendering)), writable here. When the flag is off it is read-only and shows the reason as v0 held it ([notes.md § Reason](./notes.md#reason-back-extra)), with the flagged clozes in its label. The note's [flag messages](./notes.md#flag-message) follow it, read-only, one line each as in the queue, flag on or off. The workspace never writes them: a validation that clears a card's flag empties that card's list, one that keeps the flag (deferred) leaves it.
 
 When the **flag is on** the user comment becomes a `<textarea>` prefilled with `Back Extra` as plain text, so the user can complete or rewrite the reason. At validation its content — the **comment** — is written back to `Back Extra` (line breaks → `<br>`, markup escaped), but only if the user changed it. When the note type has no `Back Extra`, only the flag is set.
 
@@ -169,7 +169,7 @@ The server keeps the state of every existing note before the write for the **las
 
 Undo is **unavailable** when the validation deleted notes — a deleted note cannot be recreated with its history. It is **refused** when a note no longer holds the values the validation wrote, which means it was edited since; nothing is written then.
 
-Undo restores: created notes deleted, edited notes' fields, tags and flags put back, moves reverted. The notes come back in the queue.
+Undo restores: created notes deleted, edited notes' fields, tags, flags and [flag messages](./notes.md#flag-message) put back, moves reverted. The notes come back in the queue.
 
 ## API
 

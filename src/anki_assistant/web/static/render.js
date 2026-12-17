@@ -301,10 +301,12 @@ function revealHtml(n) {
 
 /* The reason, below the fields — the only place « Back Extra » is shown in the queue. */
 function reasonHtml(n) {
-  if (!n.flagged || !n.reason) return "";
+  const messages = n.flag_messages || [];
+  if (!n.flagged || (!n.reason && !messages.length)) return "";
   return (
     '<div class="reason"><span class="reason-label">flag reason</span>' +
     nl2br(n.reason) +
+    flagMessagesHtml(messages, nCards(n) > 1) +
     "</div>"
   );
 }

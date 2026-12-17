@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from anki_assistant import deck_order, review
 from anki_assistant.client import (
+    FLAG_MESSAGE_KEY,
     FULL_SYNC_MESSAGE,
     AnkiError,
     CollectionFacts,
@@ -24,6 +25,7 @@ from anki_assistant.client import (
     SyncStatus,
 )
 from anki_assistant.deck_order import DeckOrderStore, LabelRefused
+from anki_assistant.models import FlagMessage
 from anki_assistant.sources import Source, SourceStore
 from anki_assistant.web.render import render_field
 from anki_assistant.web.routes_review import router
@@ -851,3 +853,31 @@ def test_api_full_sync_choice(api: TestClient, anki: TempAnki, monkeypatch: pyte
     res = api.post("/api/anki/sync/full", json={"direction": "download"})
     assert res.status_code == 200 and res.json()["ok"] is True
     assert chosen == ["download"]
+
+
+# ------------------------------------------------------------------ flag messages
+
+
+def test_note_view_carries_the_flag_messages_of_its_flagged_cards(anki: TempAnki):
+    note_id = anki.add("d", flags=(0, 2, 2))
+    c1, c2, c3 = anki.notes[note_id]["cards"]
+    anki.set_flag_messages(c1, [FlagMessage(at=1, text="unflagged card: hidden")])
+    anki.set_flag_messages(c3, [FlagMessage(at=5, text="later")])
+    anki.set_flag_messages(c2, [FlagMessage(at=3, text="earlier")])
+
+    view = review.get_note(anki, note_id)
+
+    assert [(m.ord, m.text) for m in view.flag_messages] == [(1, "earlier"), (2, "later")]
+    assert review.list_notes(anki, "d").notes[0].flag_messages == view.flag_messages
+
+
+def test_clearing_a_flag_empties_the_cards_messages(anki: TempAnki):
+    note_id = anki.add("d", flags=(2, 0))
+    flagged, other = anki.notes[note_id]["cards"]
+    anki.set_flag_messages(flagged, [FlagMessage(at=1, text="why")])
+
+    review.keep(anki, note_id)
+
+    assert anki.flag_messages([flagged]) == {}
+    assert anki.get_config(f"{FLAG_MESSAGE_KEY}{flagged}") == [], "emptied, so it syncs"
+    assert anki.get_config(f"{FLAG_MESSAGE_KEY}{other}") is None, "no key written for nothing"

@@ -166,6 +166,7 @@ class FakeNote:
     )
     reason: str = "For a given sensor ?"
     flagged_cards: list[Any] = field(default_factory=lambda: [SimpleNamespace(ord=1)])
+    flag_messages: list[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -516,6 +517,14 @@ def test_format_notes_reuses_the_context_layout() -> None:
     assert f"### Note {NOTE_ID}" in text
     assert "flag reason: For a given sensor ?" in text
     assert "no note found" in chat.format_notes([])
+
+
+def test_flag_messages_reach_claude_with_their_cloze() -> None:
+    note = FakeNote(flag_messages=[SimpleNamespace(ord=1, at=1765965600000, text="to split")])
+    text = chat.format_notes([note])
+    assert "flag messages (typed when the card was flagged during a review):" in text
+    assert "  - c2, 2025-12-17: to split" in text
+    assert "flag messages" not in chat.format_notes([FakeNote()])
 
 
 def test_format_note_type_lists_fields_templates_and_css() -> None:

@@ -83,6 +83,7 @@ class ActionBody(BaseModel):
     at: int  # ms since epoch
     ease: int | None = Field(default=None, ge=1, le=4)
     time_ms: int = Field(default=0, ge=0)
+    message: str | None = Field(default=None, max_length=500)  # flag only
 
     @model_validator(mode="after")
     def _answer_needs_ease(self) -> ActionBody:

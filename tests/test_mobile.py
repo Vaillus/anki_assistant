@@ -20,10 +20,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from anki_assistant import deck_order, mobile
-from anki_assistant.client import AnkiError
+from anki_assistant.client import FLAG_MESSAGE_KEY, AnkiError
 from anki_assistant.deck_order import DeckOrderStore
 from anki_assistant.mobile import Action, MobileLog
-from anki_assistant.models import Card
+from anki_assistant.models import Card, FlagMessage
 from anki_assistant.web import routes_mobile
 from tests.anki_fixture import TempAnki
 
@@ -1045,3 +1045,46 @@ def test_route_media(http: TestClient, anki: PhoneAnki) -> None:
     assert res.content == b"\x89PNG"
     assert res.headers["content-type"] == "image/png"
     assert http.get("/api/mobile/media/missing.png").status_code == 404
+
+
+# ------------------------------------------------------------------ flag messages
+
+
+def flag(action_id: str, cid: int, message: str | None, at: datetime = NOW) -> Action:
+    return Action(id=action_id, kind="flag", card_id=cid, at=ms(at), message=message)
+
+
+def test_a_flag_message_is_recorded_on_the_card_and_a_second_one_appended(
+    anki: PhoneAnki, log: MobileLog
+) -> None:
+    cid = anki.new_card()
+    run(anki, [flag("1", cid, "  to split · c2 and c3 overlap ")], log)
+    run(anki, [flag("2", cid, "error", NOW + timedelta(minutes=1))], log)
+    assert [m.text for m in anki.flag_messages([cid])[cid]] == [
+        "to split · c2 and c3 overlap",
+        "error",
+    ]
+    assert anki.flag_messages([cid])[cid][0].at == ms(NOW)
+
+
+def test_a_flag_on_an_unflagged_card_starts_its_messages_again(
+    anki: PhoneAnki, log: MobileLog
+) -> None:
+    """Messages left from a flag cleared outside the app are dropped by the next flag."""
+    with_message, without = anki.new_card(), anki.new_card()
+    for cid in (with_message, without):
+        anki.set_flag_messages(cid, [FlagMessage(at=1, text="stale")])
+    run(anki, [flag("1", with_message, "fresh"), flag("2", without, None)], log)
+    messages = anki.flag_messages([with_message, without])
+    assert [m.text for m in messages[with_message]] == ["fresh"]
+    assert without not in messages
+    assert anki.get_config(f"{FLAG_MESSAGE_KEY}{without}") == [], "emptied, not removed"
+
+
+def test_a_flag_without_message_keeps_the_messages_of_a_flagged_card(
+    anki: PhoneAnki, log: MobileLog
+) -> None:
+    cid = anki.new_card()
+    run(anki, [flag("1", cid, "too vague")], log)
+    run(anki, [flag("2", cid, "  ")], log)
+    assert [m.text for m in anki.flag_messages([cid])[cid]] == ["too vague"]

@@ -18,7 +18,11 @@ const UI = {
   logCount: 0,
   cardKey: null, // what the card area shows, so it is redrawn only when it changes
   scrolledFor: null, // card and side the card area was last scrolled to the top for
+  sheet: null, // the open flag sheet: { card, chips: [chip], text }
 };
+
+/* The flag sheet's reason chips, in the order they join the message (specs/mobile.md#phone-page). */
+const FLAG_CHIPS = ["too vague", "to split", "wrong deck", "error", "missing context", "needs a sibling"];
 
 const SYNC_TIMEOUT_MS = 20000;
 const MEDIA_CACHE = "anki-m-media"; // same name as in the service worker
@@ -326,6 +330,10 @@ function renderCard(q, card) {
 
 function renderBar(card) {
   const bar = document.getElementById("m-bar");
+  if (UI.sheet) {
+    renderSheet(bar);
+    return;
+  }
   if (!card) {
     bar.innerHTML = toolsRow(null) + statusLine();
     return;
@@ -347,6 +355,35 @@ function renderBar(card) {
       `</div>`;
   }
   bar.innerHTML = top + toolsRow(card) + statusLine();
+}
+
+/* The flag sheet, drawn once when it opens so the text field keeps its focus and its
+   text across renders; later renders only update the chips. */
+function renderSheet(bar) {
+  if (!bar.querySelector("#m-flag-text")) {
+    bar.innerHTML =
+      `<div class="m-sheet">` +
+      `<div class="m-chips">` +
+      FLAG_CHIPS.map((c) => `<button class="m-chip" data-act="chip" data-chip="${escText(c)}">${escText(c)}</button>`).join("") +
+      `</div>` +
+      `<textarea id="m-flag-text" rows="2" maxlength="500" placeholder="why? (optional)"></textarea>` +
+      `<div class="m-row two">` +
+      `<button class="m-tool" data-act="sheet-cancel">cancel</button>` +
+      `<button class="m-flag-go primary" data-act="sheet-flag">⚑ flag</button>` +
+      `</div></div>`;
+    const field = bar.querySelector("#m-flag-text");
+    field.value = UI.sheet.text;
+    field.focus();
+  }
+  bar.querySelectorAll(".m-chip").forEach((b) => b.classList.toggle("on", UI.sheet.chips.includes(b.dataset.chip)));
+}
+
+/* The message of the open sheet: the chips on, in the row's order, then the typed text. */
+function sheetMessage() {
+  const parts = FLAG_CHIPS.filter((c) => UI.sheet.chips.includes(c));
+  const text = UI.sheet.text.trim();
+  if (text) parts.push(text);
+  return parts.join(" · ");
 }
 
 function toolsRow(card) {
@@ -379,11 +416,28 @@ async function onAnswer(ease) {
   render();
 }
 
-async function onFlag() {
+/* ⚑ opens the flag sheet; « ⚑ flag » in it records the flag (specs/mobile.md#phone-page). */
+function onFlag() {
   const card = currentCard();
   if (!card) return;
-  MQ.flag(STATE, card, Date.now());
-  UI.currentId = null;
+  UI.sheet = { card, chips: [], text: "" };
+  render();
+}
+
+function closeSheet() {
+  UI.sheet = null;
+  document.getElementById("m-bar").innerHTML = "";
+  render();
+}
+
+async function onSheetFlag() {
+  if (!UI.sheet) return;
+  const { card } = UI.sheet;
+  const message = sheetMessage();
+  UI.sheet = null;
+  document.getElementById("m-bar").innerHTML = "";
+  MQ.flag(STATE, card, Date.now(), undefined, message);
+  if (UI.currentId === card.card_id) UI.currentId = null;
   await persist(["pending"]);
   render();
 }
@@ -524,6 +578,19 @@ document.addEventListener("click", (ev) => {
     render();
     return;
   }
+  // While the flag sheet is open, only the sheet answers; a tap outside it cancels.
+  if (UI.sheet) {
+    const inSheet = ev.target.closest(".m-sheet");
+    const b = inSheet && ev.target.closest("[data-act]");
+    if (!inSheet) closeSheet();
+    else if (b && b.dataset.act === "chip") {
+      const c = b.dataset.chip;
+      UI.sheet.chips = UI.sheet.chips.includes(c) ? UI.sheet.chips.filter((x) => x !== c) : UI.sheet.chips.concat([c]);
+      render();
+    } else if (b && b.dataset.act === "sheet-cancel") closeSheet();
+    else if (b && b.dataset.act === "sheet-flag") onSheetFlag();
+    return;
+  }
   const btn = ev.target.closest("[data-act]");
   if (btn) {
     if (btn.disabled) return;
@@ -556,6 +623,10 @@ document.addEventListener("click", (ev) => {
   }
 });
 
+document.addEventListener("input", (ev) => {
+  if (UI.sheet && ev.target.id === "m-flag-text") UI.sheet.text = ev.target.value;
+});
+
 document.addEventListener("change", (ev) => {
   if (ev.target.id === "m-theme") {
     setTheme(ev.target.value);
@@ -565,6 +636,14 @@ document.addEventListener("change", (ev) => {
 
 /* Keys: a convenience for testing on the Mac. */
 document.addEventListener("keydown", (ev) => {
+  if (UI.sheet) {
+    if (ev.key === "Escape") closeSheet();
+    else if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      onSheetFlag();
+    }
+    return;
+  }
   if (ev.target.closest && ev.target.closest("input, textarea, select")) return;
   if (ev.key === " ") {
     ev.preventDefault();
@@ -574,6 +653,7 @@ document.addEventListener("keydown", (ev) => {
     }
   } else if (["1", "2", "3", "4"].includes(ev.key)) onAnswer(Number(ev.key));
   else if (ev.key === "u") onUndo();
+  else if (ev.key === "f") onFlag();
 });
 
 document.addEventListener("visibilitychange", () => {

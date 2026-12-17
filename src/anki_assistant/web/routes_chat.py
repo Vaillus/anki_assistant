@@ -26,6 +26,7 @@ from anki_assistant.chat import (
     ReadTool,
     SourceLoader,
     WorkspaceCard,
+    WorkspaceFlagMessage,
     default_model,
     format_decks,
     format_note_type,
@@ -59,6 +60,12 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class FlagMessageIn(BaseModel):
+    ord: int
+    at: int
+    text: str
+
+
 class CardIn(BaseModel):
     """One card of the workspace as the client holds it (specs/chat.md#api)."""
 
@@ -72,6 +79,7 @@ class CardIn(BaseModel):
     original_fields: dict[str, str] | None = None
     flagged_clozes: list[int] = Field(default_factory=list)
     reason: str = ""
+    flag_messages: list[FlagMessageIn] = Field(default_factory=list)
     anchor_ids: list[str] = Field(default_factory=list)
     deleted: bool = False
     keep: bool = False
@@ -79,6 +87,12 @@ class CardIn(BaseModel):
     comment: str = ""
     move_to: str | None = None
     parent_wid: str | None = None
+
+
+def _workspace_card(card: CardIn) -> WorkspaceCard:
+    data = card.model_dump(exclude={"flag_messages"})
+    messages = [WorkspaceFlagMessage(**m.model_dump()) for m in card.flag_messages]
+    return WorkspaceCard(**data, flag_messages=messages)
 
 
 class ChatRequest(BaseModel):
@@ -291,7 +305,7 @@ def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
         events = stream_chat(
             client,
             body.deck,
-            [WorkspaceCard(**card.model_dump()) for card in body.cards],
+            [_workspace_card(card) for card in body.cards],
             body.source_ids,
             [message.model_dump() for message in body.messages],
             load_corpus,

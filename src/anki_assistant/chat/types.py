@@ -59,12 +59,29 @@ class NoteLike(Protocol):
 
     @property
     def flagged_cards(self) -> Sequence[FlaggedCardLike]: ...
+    @property
+    def flag_messages(self) -> Sequence[FlagMessageLike]: ...
 
 
 class FlaggedCardLike(Protocol):
     """One flagged card of a note; `ord` + 1 is the cloze number on a Cloze note."""
 
     ord: int
+
+
+class FlagMessageLike(Protocol):
+    """One flag message of a note (specs/notes.md#flag-message)."""
+
+    ord: int
+    at: int
+    text: str
+
+
+@dataclass
+class WorkspaceFlagMessage:
+    ord: int
+    at: int
+    text: str
 
 
 @dataclass
@@ -86,6 +103,7 @@ class WorkspaceCard:
     #: Cloze numbers (c{ord+1}) of the flagged cards.
     flagged_clozes: list[int] = field(default_factory=list)
     reason: str = ""
+    flag_messages: list[WorkspaceFlagMessage] = field(default_factory=list)
     anchor_ids: list[str] = field(default_factory=list)
     deleted: bool = False
     keep: bool = False

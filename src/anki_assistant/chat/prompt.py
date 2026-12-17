@@ -8,6 +8,7 @@ the read tools (decks, notes, note types, sources).
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from anki_assistant.models import strip_html
@@ -19,6 +20,7 @@ from .types import (
     Attached,
     CorpusEntry,
     DeckLike,
+    FlagMessageLike,
     NoteLike,
     NoteTypeLike,
     SourceLike,
@@ -77,6 +79,17 @@ def _num(n: int) -> str:
     return f"{n:,}"
 
 
+def _fmt_flag_messages(messages: Sequence[FlagMessageLike]) -> list[str]:
+    """The flag messages, typed by the reviewer when flagging (specs/notes.md#flag-message)."""
+    if not messages:
+        return []
+    lines = ["- flag messages (typed when the card was flagged during a review):"]
+    for m in messages:
+        day = datetime.fromtimestamp(m.at / 1000).strftime("%Y-%m-%d")
+        lines.append(f"  - c{m.ord + 1}, {day}: {m.text}")
+    return lines
+
+
 def _fmt_note(note: NoteLike, anchors: Sequence[CorpusEntry] = ()) -> str:
     lines = [
         f"### Note {note.note_id}",
@@ -89,6 +102,7 @@ def _fmt_note(note: NoteLike, anchors: Sequence[CorpusEntry] = ()) -> str:
     if note.flagged_cards:
         labels = ", ".join(f"c{c.ord + 1}" for c in note.flagged_cards)
         lines.append(f"- flagged card(s): {labels} (the flag was set seeing this cloze hidden)")
+    lines += _fmt_flag_messages(note.flag_messages)
     if anchors:
         lines.append("- anchors: " + ", ".join(f"[{entry.id}] {entry.target}" for entry in anchors))
     lines.append("- raw fields:")
@@ -133,6 +147,7 @@ def _fmt_card(card: WorkspaceCard, anchors: Sequence[CorpusEntry] = ()) -> str:
     if card.flagged_clozes:
         labels = ", ".join(f"c{n}" for n in card.flagged_clozes)
         lines.append(f"- flagged card(s): {labels} (the flag was set seeing this cloze hidden)")
+    lines += _fmt_flag_messages(card.flag_messages)
     if anchors:
         lines.append("- anchors: " + ", ".join(f"[{entry.id}] {entry.target}" for entry in anchors))
     shown = "- raw fields (shown version)" if card.original_fields else "- raw fields"

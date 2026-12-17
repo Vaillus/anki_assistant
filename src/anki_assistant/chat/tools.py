@@ -411,8 +411,8 @@ def read_tool_defs() -> list[dict[str, Any]]:
                 "subdecks unless the query names a deck (`deck:…`). `detail` picks the result's "
                 "shape: `count` (the number alone), `brief` (one line per note, fields as "
                 "truncated plain text — for spotting notes), `full` (complete raw fields, tags, "
-                "flags, reason — for a format or structure audit, which truncated text does not "
-                "allow)."
+                "flags, reason, flag messages — for a format or structure audit, which "
+                "truncated text does not allow)."
             ),
             "input_schema": _obj(
                 {
@@ -437,8 +437,8 @@ def read_tool_defs() -> list[dict[str, Any]]:
         {
             "name": "get_notes",
             "description": (
-                "Read notes in full (raw fields, tags, flags, reason), in the same format as "
-                "the cards in context. Nothing changes in the workspace."
+                "Read notes in full (raw fields, tags, flags, reason, flag messages), in the "
+                "same format as the cards in context. Nothing changes in the workspace."
             ),
             "input_schema": _obj(
                 {

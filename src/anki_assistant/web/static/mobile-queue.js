@@ -293,9 +293,12 @@
     return { action_id: actionId, card_id: card.card_id, ease: ease, answered_at: now, time_ms: timeMs };
   }
 
-  /* Flag the card: it leaves the queue (specs/mobile.md#phone-queue). Returns the action. */
-  function flag(state, card, now, id) {
+  /* Flag the card: it leaves the queue (specs/mobile.md#phone-queue). `message`: why, typed
+     in the flag sheet; trimmed, left out when empty. Returns the action. */
+  function flag(state, card, now, id, message) {
     const action = { id: id || newId(), kind: "flag", card_id: card.card_id, at: now };
+    const text = String(message || "").trim().slice(0, 500);
+    if (text) action.message = text;
     state.pending.push(action);
     return action;
   }

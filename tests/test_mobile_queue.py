@@ -155,6 +155,19 @@ def test_a_flagged_card_leaves_the_queue_and_undo_brings_it_back() -> None:
     assert [c["card_id"] for c in undone] == [1, 2]
 
 
+def test_a_flag_carries_its_message_trimmed_and_leaves_an_empty_one_out() -> None:
+    cards = [card(i, 0, "review", "2026-10-12") for i in (1, 2)]
+    state = {"batch": batch(cards), "answers": [], "pending": [], "burials": []}
+    now = at(0, 10)
+    pending = run_js(
+        f"(MQ.flag(state, state.batch.cards[0], {now}, 'a', '  to split · c2  '),"
+        f" MQ.flag(state, state.batch.cards[1], {now}, 'b', '   '), state.pending)",
+        state,
+    )
+    assert pending[0]["message"] == "to split · c2"
+    assert "message" not in pending[1]
+
+
 def test_deck_priority_holds_new_cards_back_on_the_phone() -> None:
     code = card(1, 0, "review", "2026-10-12", rank=0)
     n_ro = card(2, 1, "new", rank=1)  # planned on day 1, when code had nothing due

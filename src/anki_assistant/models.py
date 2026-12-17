@@ -73,6 +73,14 @@ class Card:
 
 
 @dataclass
+class FlagMessage:
+    """Why a card was flagged, typed when it was (specs/notes.md#flag-message)."""
+
+    at: int  # ms since epoch
+    text: str
+
+
+@dataclass
 class NoteType:
     """A note type (Anki "model"): its field names, card templates and stylesheet."""
 

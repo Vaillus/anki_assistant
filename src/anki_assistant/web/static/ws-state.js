@@ -22,6 +22,8 @@ function cardFromNote(n, parentWid) {
     flaggedClozes: flaggedClozes(n),
     ankiFlagged: !!n.flagged,
     reason: n.reason || "",
+    flagMessages: n.flag_messages || [],
+    nCards: nCards(n),
     anchors: null, // [source id] once fetched
     versions: [{ fields: Object.assign({}, n.fields || {}), by: "anki" }],
     vi: 0,
@@ -468,6 +470,7 @@ function cardsForServer() {
     original_fields: c.noteId && c.vi > 0 ? c.versions[0].fields : null,
     flagged_clozes: c.flaggedClozes,
     reason: c.reason,
+    flag_messages: (c.flagMessages || []).map((m) => ({ ord: m.ord, at: m.at, text: m.text })),
     anchor_ids: c.anchors || [],
     deleted: c.deleted,
     keep: (planCard(c) || {}).action === "keep",

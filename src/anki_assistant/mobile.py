@@ -20,7 +20,7 @@ from urllib.parse import unquote
 
 from anki_assistant.client import AnkiClient, Outcomes, _quote
 from anki_assistant.deck_order import DeckOrderStore, anki_key, build_tree
-from anki_assistant.models import Card
+from anki_assistant.models import Card, FlagMessage
 from anki_assistant.web.render import render_field
 
 _log = logging.getLogger(__name__)
@@ -420,6 +420,7 @@ class Action:
     at: int  # ms since epoch
     ease: int | None = None  # answer only: 1 again, 2 hard, 3 good, 4 easy
     time_ms: int = 0  # answer only
+    message: str | None = None  # flag only: why, typed in the flag sheet
 
 
 @dataclass
@@ -621,7 +622,8 @@ def _apply(anki: AnkiClient, action: Action, rollover_hour: int, today: date) ->
                 anki.set_due_date([cid], str(days))
         return DayQuota(review=replayed.counted_review, new=replayed.counted_new)
     if action.kind == "flag":
-        anki.set_flag([cid], ORANGE)
+        text = (action.message or "").strip()
+        anki.flag_with_message(cid, ORANGE, FlagMessage(at=action.at, text=text) if text else None)
     elif action.kind == "suspend":
         anki.suspend([cid])
     else:

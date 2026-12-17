@@ -41,6 +41,22 @@ The original fields from Anki (**v0**) are always of the note's original type. A
 
 `Back Extra` is never shown among the editable fields (queue or workspace) and is never editable by hand. A checkbox at validation offers to clear it ("vider Back Extra"). See [workspace.md § Validation](./workspace.md#validation).
 
+## Flag message
+
+A **flag message** is a line of plain text attached to one flagged **card**, typed when the card is flagged during a review: from the [phone's flag sheet](./mobile.md#phone-page), or from any other client of the phone's [sync](./mobile.md#sync). It says why the card was flagged, at the moment the reviewer saw it. It is not part of the note: Anki shows it nowhere, and it never enters a field.
+
+A card holds a list of flag messages, oldest first, each `{ "at": <ms since epoch>, "text": "…" }`. They live in the collection's config, one key per card, `ankiAssistantFlag:<card id>`, whose value is the list. The config travels with the [collection sync](./00-overview.md#collection-sync), so a message written on the reviews instance reaches the editing instance; Anki desktop and AnkiMobile carry the keys without reading them. One key per card, not one key for all cards, because the sync merges the config key by key, the last write winning: two instances touching two different cards between two syncs never overwrite each other.
+
+A card's list follows its flag:
+
+- **A flag with a message**, replayed by the [sync](./mobile.md#sync), appends the message to the list. When the card carried no flag before, the list starts again from that message alone: messages left from an earlier flag cleared outside the app are dropped.
+- **A flag without a message**, replayed by the sync, leaves the list as it is on a flagged card, and empties it on a card that carried no flag.
+- **Clearing a flag** through the app — « Keep », a workspace validation, any `set_flag` to `0` — empties the list of each card it clears.
+
+Emptying writes an empty list rather than removing the key, so that the emptying travels through the sync like any other change of value. A key whose card no longer exists stays, empty or not, and is never read.
+
+The flag messages of a note are those of its flagged cards, in the order of their instants. They are shown, and sent to Claude, next to the [reason](#reason-back-extra), each prefixed with its card's label (`c2`, the card's ordinal + 1) when the note has several cards, and its date: [review.md § Rendering](./review.md#rendering), [workspace.md § Card body](./workspace.md#card-body), [chat.md § What Claude sees](./chat.md#what-claude-sees). They are read-only everywhere: the user changes them by flagging again, and removes them by clearing the flag.
+
 ## Field syntax
 
 ### Cloze markers

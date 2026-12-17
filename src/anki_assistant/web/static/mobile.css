@@ -111,6 +111,13 @@ body.mobile button {
 .m-bar button.e3 { color: var(--ok); border-color: var(--okline); }
 .m-bar button.e4 { color: var(--accent); border-color: var(--accentline); }
 .m-bar button.m-tool { font-size: 13px; color: var(--muted); }
+.m-row.two { grid-template-columns: 1fr 2fr; }
+.m-sheet { display: flex; flex-direction: column; gap: 8px; }
+.m-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.m-bar button.m-chip { min-height: 36px; padding: 0 10px; font-size: 13px; color: var(--muted); }
+.m-bar button.m-chip.on { color: var(--flag); border-color: var(--flag); background: var(--flagbg); }
+.m-sheet textarea { width: 100%; min-height: 64px; font: inherit; font-size: 16px; padding: 8px; resize: none; }
+.m-bar button.m-flag-go { min-height: 48px; font-size: 15px; }
 .m-bar .m-status {
   font-size: 11px;
   line-height: 16px;

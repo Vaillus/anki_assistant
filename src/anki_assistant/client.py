@@ -39,7 +39,7 @@ from anki.sync import SyncAuth
 from anki.sync_pb2 import SyncCollectionResponse
 from anki.utils import ids2str
 
-from anki_assistant.models import Card, Note, NoteType
+from anki_assistant.models import Card, FlagMessage, Note, NoteType
 
 log = logging.getLogger(__name__)
 
@@ -757,9 +757,41 @@ class AnkiClient:
             return
         with self._use(write=True) as col:
             col.set_user_flag_for_cards(flag, card_ids)  # ty: ignore[invalid-argument-type]
+            if flag == 0:  # a cleared flag takes its messages with it
+                for cid in card_ids:
+                    if _read_messages(col, cid):
+                        _write_messages(col, cid, [])
 
     def clear_flag(self, card_ids: list[int]) -> None:
         self.set_flag(card_ids, 0)
+
+    # --------------------------------------------------------- flag messages
+
+    def flag_messages(self, card_ids: list[int]) -> dict[int, list[FlagMessage]]:
+        """The flag messages of each card, oldest first; cards with none are left out."""
+        out: dict[int, list[FlagMessage]] = {}
+        with self._use() as col:
+            for cid in card_ids:
+                messages = _read_messages(col, cid)
+                if messages:
+                    out[cid] = messages
+        return out
+
+    def set_flag_messages(self, card_id: int, messages: list[FlagMessage]) -> None:
+        """Replace a card's flag messages (an empty list empties it; the key is kept)."""
+        with self._use(write=True) as col:
+            _write_messages(col, card_id, messages)
+
+    def flag_with_message(self, card_id: int, flag: int, message: FlagMessage | None) -> None:
+        """Flag a card and record its message: appended on a flagged card, a fresh list on a
+        card that carried no flag (specs/notes.md#flag-message)."""
+        with self._use(write=True) as col:
+            was_flagged = bool(col.get_card(card_id).user_flag())  # ty: ignore[invalid-argument-type]
+            kept = _read_messages(col, card_id) if was_flagged else []
+            new = kept + ([message] if message else [])
+            if new != kept or not was_flagged:
+                _write_messages(col, card_id, new)
+            self.set_flag([card_id], flag)
 
     def set_card_scheduling(
         self,
@@ -1117,3 +1149,27 @@ __all__ = [
     "full_sync_choice",
     "state_seconds",
 ]
+
+
+# --------------------------------------------------------------- flag messages
+
+#: Config key of a card's flag messages (specs/notes.md#flag-message), + the card id.
+FLAG_MESSAGE_KEY = "ankiAssistantFlag:"
+
+
+def _read_messages(col: Collection, card_id: int) -> list[FlagMessage]:
+    raw = col.get_config(f"{FLAG_MESSAGE_KEY}{card_id}", None)
+    if not isinstance(raw, list):
+        return []
+    return [
+        FlagMessage(at=int(m.get("at", 0)), text=str(m.get("text", "")))
+        for m in raw
+        if isinstance(m, dict) and m.get("text")
+    ]
+
+
+def _write_messages(col: Collection, card_id: int, messages: list[FlagMessage]) -> None:
+    """An empty list rather than a removed key, so that the emptying travels with the sync."""
+    if not messages and col.get_config(f"{FLAG_MESSAGE_KEY}{card_id}", None) is None:
+        return  # nothing stored, nothing to empty
+    col.set_config(f"{FLAG_MESSAGE_KEY}{card_id}", [{"at": m.at, "text": m.text} for m in messages])

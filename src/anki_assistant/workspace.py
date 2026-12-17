@@ -28,7 +28,7 @@ from typing import Literal
 
 from anki_assistant import review
 from anki_assistant.client import AnkiClient, AnkiError
-from anki_assistant.models import strip_html
+from anki_assistant.models import FlagMessage, strip_html
 from anki_assistant.review import REASON_FIELD, NoteNotFound
 from anki_assistant.sources import SourceStore
 
@@ -134,6 +134,8 @@ class NoteSnap:
     flags: dict[int, int]
     #: card id -> scheduling state, for fragment inheritance on split.
     scheduling: dict[int, CardSched] = field(default_factory=dict)
+    #: card id -> flag messages, for the cards that have some: a cleared flag empties them.
+    messages: dict[int, list[FlagMessage]] = field(default_factory=dict)
 
     @property
     def flagged_card_ids(self) -> list[int]:
@@ -276,6 +278,7 @@ def take_snapshot(client: AnkiClient, plan: ApplyPlan) -> Snapshot:
                 )
                 for c in cards
             },
+            messages=client.flag_messages([c.card_id for c in cards if c.flag]),
         )
     return snap
 
@@ -576,6 +579,8 @@ def _restore(
         try:
             for flag, cids in by_flag.items():
                 client.set_flag(cids, flag)
+            for cid, messages in note.messages.items():
+                client.set_flag_messages(cid, messages)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"reverting flag clear of #{nid}: {exc}")
     snap.unflagged = []

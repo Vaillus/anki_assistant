@@ -18,7 +18,7 @@ from typing import Any
 from anki_assistant import deck_order
 from anki_assistant.client import AnkiClient
 from anki_assistant.deck_order import DeckOrderStore, DeckTree, LabelInfo, LabelMark
-from anki_assistant.models import Card, Note, strip_html
+from anki_assistant.models import Card, FlagMessage, Note, strip_html
 from anki_assistant.sources import SourceStore
 from anki_assistant.web.render import render_field
 
@@ -30,6 +30,7 @@ __all__ = [
     "DeckSummary",
     "GroupEffects",
     "FlaggedCard",
+    "NoteFlagMessage",
     "NoteNotFound",
     "NoteView",
     "PriorityResult",
@@ -101,6 +102,16 @@ class GroupEffects:
 
 
 @dataclass
+class NoteFlagMessage:
+    """One flag message of a note, with the card it is on (`ord`: cloze c{ord+1})."""
+
+    card_id: int
+    ord: int
+    at: int
+    text: str
+
+
+@dataclass
 class FlaggedCard:
     """One flagged card of a note. `ord` is Anki's card ordinal: cloze c{ord+1} on a Cloze note."""
 
@@ -124,6 +135,8 @@ class NoteView:
     fields: dict[str, str]
     fields_html: dict[str, str]
     reason: str
+    #: The flag messages of the flagged cards, oldest first (specs/notes.md#flag-message).
+    flag_messages: list[NoteFlagMessage] = field(default_factory=list)
 
 
 @dataclass
@@ -164,8 +177,11 @@ def _source_kinds(store: SourceStore, deck: str) -> list[str]:
     return kinds
 
 
-def _build_view(note: Note, cards: Sequence[Card]) -> NoteView:
-    """Assemble a NoteView. `cards` is the flag/deck evidence for this note."""
+def _build_view(
+    note: Note, cards: Sequence[Card], messages: Mapping[int, list[FlagMessage]]
+) -> NoteView:
+    """Assemble a NoteView. `cards` is the flag/deck evidence for this note; `messages` holds
+    the flag messages of (at least) its flagged cards."""
     flagged_cards = [c for c in cards if c.flag]
     flagged = bool(flagged_cards)
     fields = dict(note.fields)
@@ -184,7 +200,20 @@ def _build_view(note: Note, cards: Sequence[Card]) -> NoteView:
         fields=fields,
         fields_html={name: render_field(value) for name, value in fields.items()},
         reason=strip_html(fields.get(REASON_FIELD, "")) if flagged else "",
+        flag_messages=sorted(
+            (
+                NoteFlagMessage(card_id=c.card_id, ord=c.ord, at=m.at, text=m.text)
+                for c in flagged_cards
+                for m in messages.get(c.card_id, [])
+            ),
+            key=lambda m: m.at,
+        ),
     )
+
+
+def _messages(client: AnkiClient, cards: Iterable[Card]) -> dict[int, list[FlagMessage]]:
+    """The flag messages of the flagged cards among `cards`."""
+    return client.flag_messages([c.card_id for c in cards if c.flag])
 
 
 def _fetch_note(client: AnkiClient, note_id: int) -> Note:
@@ -354,7 +383,8 @@ def list_notes(client: AnkiClient, deck: str, order: DeckOrderStore | None = Non
         cards_by_note[card.note_id].append(card)
 
     notes = client.notes_info(list(cards_by_note))
-    views = [_build_view(note, cards_by_note.get(note.note_id, [])) for note in notes]
+    messages = _messages(client, (c for cs in cards_by_note.values() for c in cs))
+    views = [_build_view(note, cards_by_note.get(note.note_id, []), messages) for note in notes]
     tree = app_tree(client, order)
     views.sort(key=lambda v: (not v.flagged, tree.position(v.deck), v.note_id))
     return DeckNotes(
@@ -368,7 +398,8 @@ def list_notes(client: AnkiClient, deck: str, order: DeckOrderStore | None = Non
 def get_note(client: AnkiClient, note_id: int) -> NoteView:
     """One note, with the flag state of all its cards."""
     note = _fetch_note(client, note_id)
-    return _build_view(note, client.cards_info(list(note.card_ids)))
+    cards = client.cards_info(list(note.card_ids))
+    return _build_view(note, cards, _messages(client, cards))
 
 
 def get_notes(client: AnkiClient, note_ids: Sequence[int]) -> list[NoteView]:
@@ -377,7 +408,8 @@ def get_notes(client: AnkiClient, note_ids: Sequence[int]) -> list[NoteView]:
     cards_by_note: dict[int, list[Card]] = defaultdict(list)
     for card in client.cards_info([cid for note in notes for cid in note.card_ids]):
         cards_by_note[card.note_id].append(card)
-    return [_build_view(note, cards_by_note.get(note.note_id, [])) for note in notes]
+    messages = _messages(client, (c for cs in cards_by_note.values() for c in cs))
+    return [_build_view(note, cards_by_note.get(note.note_id, []), messages) for note in notes]
 
 
 def search_notes(client: AnkiClient, query: str, limit: int = 50) -> list[NoteView]:
@@ -446,7 +478,8 @@ def priority_notes(
         for card in client.cards_info(missing):
             cards_by_note[card.note_id].append(card)
 
-    views = [_build_view(note, cards_by_note[note.note_id]) for note in notes]
+    messages = _messages(client, (c for cs in cards_by_note.values() for c in cs))
+    views = [_build_view(note, cards_by_note[note.note_id], messages) for note in notes]
     tree = app_tree(client, order)
     views.sort(key=lambda v: (tree.position(v.deck), v.note_id))
     return PriorityResult(count=len(views), notes=views)

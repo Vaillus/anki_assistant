@@ -147,6 +147,27 @@ function plainText(raw) {
 
 const short = (id) => "#" + String(id).slice(-4);
 
+/* The flag messages of a note (specs/notes.md#flag-message), one line each:
+   « c2 · 17/12 14:05 · text ». `labelled`: whether to name the card (a note with several). */
+function flagMessagesHtml(messages, labelled) {
+  if (!messages || !messages.length) return "";
+  const two = (n) => String(n).padStart(2, "0");
+  return (
+    '<ul class="flag-messages">' +
+    messages
+      .map((m) => {
+        const d = new Date(m.at);
+        const when = two(d.getDate()) + "/" + two(d.getMonth() + 1) + " " + two(d.getHours()) + ":" + two(d.getMinutes());
+        return (
+          '<li><span class="fm-meta">' + (labelled ? "c" + (m.ord + 1) + " · " : "") + when + "</span> " +
+          esc(m.text) + "</li>"
+        );
+      })
+      .join("") +
+    "</ul>"
+  );
+}
+
 function nl2br(s) {
   return esc(s).replace(/\n/g, "<br>");
 }

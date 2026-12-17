@@ -208,6 +208,9 @@ a { color: var(--accent); }
   margin: 10px 0 4px;
   font-size: 13px;
 }
+.flag-messages { list-style: none; margin: 4px 0 0; padding: 0; }
+.reason-label + .flag-messages { margin-top: 0; }
+.flag-messages .fm-meta { color: var(--flag); font-variant-numeric: tabular-nums; }
 .reason .reason-label {
   display: block;
   font-size: 10px;

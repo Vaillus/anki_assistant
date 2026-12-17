@@ -212,7 +212,18 @@ function wsCardHtml(c, isFragment, depth, lines) {
         : !c.noteId && plainText(shownFields(c)[REASON_FIELD] || "")
           ? '<div class="reason"><span class="reason-label">' + esc(REASON_FIELD) + "</span>" + nl2br(plainText(shownFields(c)[REASON_FIELD])) + "</div>"
           : "") +
+    wsFlagMessagesHtml(c) +
     wsRevealHtml(c) +
+    "</div>"
+  );
+}
+
+/* The note's flag messages, read-only, flag on or off (specs/workspace.md#card-body). */
+function wsFlagMessagesHtml(c) {
+  if (!c.flagMessages || !c.flagMessages.length) return "";
+  return (
+    '<div class="reason"><span class="reason-label">flag messages</span>' +
+    flagMessagesHtml(c.flagMessages, c.nCards > 1) +
     "</div>"
   );
 }

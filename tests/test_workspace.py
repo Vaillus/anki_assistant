@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from anki_assistant import workspace
+from anki_assistant.models import FlagMessage
 from anki_assistant.review import NoteNotFound
 from anki_assistant.sources import Source, SourceStore
 from anki_assistant.web import routes_review, routes_workspace
@@ -910,3 +911,16 @@ def test_api_accepts_a_deferred_plan(api: TestClient, anki: TempAnki):
     assert r.json()["deferred"] == [nid]
     assert anki.flags_of(nid) == [1]
     assert anki.notes[nid]["fields"]["Back Extra"] == "plus tard"
+
+
+def test_undo_puts_back_the_flag_messages_a_validation_emptied(anki: TempAnki, store: SourceStore):
+    note_id = anki.add("d", fields={"Text": "a0", "Back Extra": ""}, flags=(2,))
+    (cid,) = anki.notes[note_id]["cards"]
+    anki.set_flag_messages(cid, [FlagMessage(at=1, text="to split")])
+
+    plan = ApplyPlan(deck="d", cards=[edit("w1", note_id, "a1")])
+    report, snap = workspace.apply(anki, store, plan)
+    assert report.ok and anki.flag_messages([cid]) == {}
+
+    assert workspace.undo(anki, store, snap).ok
+    assert [m.text for m in anki.flag_messages([cid])[cid]] == ["to split"]

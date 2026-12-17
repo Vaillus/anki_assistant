@@ -253,6 +253,7 @@ a { color: var(--accent); }
   border-bottom: 1px solid var(--dangerline);
   color: var(--danger);
 }
+.sync-notice button { margin: 0 4px 0 8px; padding: 0 6px; }
 @media (max-width: 1200px) { .app { grid-template-columns: 220px minmax(260px, 1fr) 340px; } }
 .col { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
 .col:last-child { border-right: 0; overflow: hidden; display: flex; flex-direction: column; }

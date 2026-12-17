@@ -241,6 +241,11 @@ document.addEventListener("click", (e) => {
   const act = el.getAttribute("data-act");
   const noteId = el.getAttribute("data-note") ? Number(el.getAttribute("data-note")) : null;
 
+  if (act === "full-sync") { // the notice sits above the workspace overlay too
+    chooseFullSync(el.getAttribute("data-direction"));
+    return;
+  }
+
   // Everything the workspace owns, plus the source chips it shares with nobody now.
   if (act.indexOf("ws-") === 0 || act === "attach-src" || act === "detach-src") {
     wsClick(act, el, e);

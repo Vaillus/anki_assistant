@@ -59,7 +59,6 @@ An **instance** is one running copy of the app with its own collection file. The
 | Works with no network | — | yes: it edits its own file, and its changes leave at the next [collection sync](#collection-sync) |
 | `sources.json`, `guidelines.md`, the vault | absent | present |
 | `review_log.jsonl`, `mobile_actions.jsonl` | present | absent |
-| [Full-sync setting](#collection-sync) | `download` | `upload` |
 
 The two instances never call each other. Each syncs its own collection file with the **sync server**: Anki's own sync server (`python -m anki.syncserver`, part of the anki library), run next to the reviews instance and reached by the editing instance through an SSH tunnel. It keeps its own copy of the collection and speaks the protocol AnkiWeb speaks; AnkiWeb itself is not used. Everything one instance must learn from the other travels through it: a card flagged on the phone reaches the editing instance, an edited note reaches the phone's next batch, the app deck order set on the editing instance reaches the batch builder.
 
@@ -71,7 +70,7 @@ Nothing in the code forbids an instance the other's pages: the reviews instance 
 
 The **anki library** is Anki's own Python package (`anki` on PyPI), the code Anki desktop runs: it opens a collection file inside the calling process. It is a dependency pinned to Anki desktop's version (`anki==26.9.2`); the two are bumped together.
 
-The **collection** is the file Anki desktop keeps for the profile, `collection.anki2`, with its media folder `collection.media` beside it. Env `ANKI_COLLECTION` is its path; unset, the app takes the only profile's under `~/Library/Application Support/Anki2/`. The app never creates a collection: a path with no file is an error.
+The **collection** is the file Anki desktop keeps for the profile, `collection.anki2`, with its media folder `collection.media` beside it. Env `ANKI_COLLECTION` is its path; unset, the app takes the only profile's under `~/Library/Application Support/Anki2/`. An instance with a sync login (`ANKI_SYNC_HKEY`) must name its file: with neither `ANKI_COLLECTION` nor `--collection`, it refuses to start. The app never creates a collection: a path with no file is an error.
 
 **AnkiClient** (`client.py`) is the app's typed client for Anki: every read and write of the app goes through it, as anki library calls on the open collection. Its operations are named after what they do (`cards_info`, `update_note`, `set_flag`, `answer_card`…); the routes, `review.py`, `workspace.py` and `mobile.py` call nothing else. A media file is read straight from the media folder, without opening the collection.
 
@@ -98,20 +97,31 @@ The **sync delay** (env `ANKI_SYNC_DELAY`, seconds, `0` by default) spaces the s
 
 A CLI command that wrote (`anki edit`, `flag`, `tag`) has no server process to run its sync after it: it waits up to 10 seconds for the sync, then exits. A sync that failed, or did not end within those seconds, is reported on stderr; its changes stay marked for the next sync. `--collection` changes only which file the command opens: the command keeps the login from `.env` and syncs like any other.
 
-A **full sync** replaces one side's whole collection with the other's; Anki requires one after a schema change, such as the note-type change a validation or its undo can make. The app reads whether the file's schema changed since the last sync when it opens the file, before writing. The **full-sync setting** (env `ANKI_SYNC_FULL`: `leave` by default, `upload` or `download`) says what an instance does with a full sync that the action in progress did not cause:
+A **full sync** replaces one side's whole collection with the other's; Anki requires one after a schema change, such as the note-type change a validation or its undo can make. The app reads whether the file's schema changed since the last sync when it opens the file, before writing. It makes a [backup](#backups) before any full sync, and runs none whose backup failed.
 
 | What the sync answers | What the app does |
 |---|---|
 | no changes, normal sync | Done. |
 | full upload (the sync server holds nothing) | Uploads: nothing to lose. |
 | full sync, schema unchanged at open and changed by the app's write | Uploads: this instance's file wins. Changes the other instance sent after this instance's last sync are lost; the fetch a validation starts with brings that down to the changes sent during the validation itself. |
-| full sync otherwise — setting `leave` | Sends nothing, and records « The sync server needs a full sync: set ANKI_SYNC_FULL to choose » as the sync's status; the app's writes stay in the file, unsent. |
-| the same — setting `upload` | Uploads: this instance's file replaces the sync server's copy. |
-| the same — setting `download`; or full download with a setting other than `leave` | Downloads: the sync server's copy replaces this instance's file. Changes of this file not yet sent are lost. |
+| full sync otherwise | Sends and receives nothing: the instance waits for a full-sync choice. The app's writes stay in the file, unsent. |
 
-The editing instance takes `upload`: a full sync it did not just cause is one it caused earlier and could not send, a note type changed with no network. The reviews instance never changes the schema, so it takes `download`: after the editing instance uploaded, the reviews instance's next sync replaces its file. Both cases can lose answers given on the phone: the ones sent to the sync server after the editing instance's last fetch, and the ones the reviews instance had not sent yet. They remain in `review_log.jsonl`, and are not replayed again. A note type changed with no network widens that loss to every answer given until the editing instance syncs again.
+A **full-sync choice** is the direction the user gives a full sync that the action in progress did not cause: `upload`, this instance's file replaces the sync server's copy, or `download`, the sync server's copy replaces this instance's file and the changes this file had not sent are lost. While an instance waits for one, its [sync status](#sync-status) is failed with « The sync server needs a full sync: choose which collection to keep » and carries what this instance's file holds: its numbers of notes and cards, the instant of its last review, and how many notes, cards and reviews it has not sent. `POST /api/anki/sync/full` with `{ "direction": "upload" | "download" }` runs one collection sync with that choice and returns the sync status; it is `409` when the instance has no sync login.
 
-<a id="sync-status"></a>The **sync status** is the outcome of the instance's last collection sync, a fetch or the sync after a write, kept in memory (and a failure logged in the server's output): ok, or failed with a message. The sync after a write runs after the reply, so its outcome cannot ride on that reply: `GET /api/anki/sync` returns the status, `{ "ok": true, "message": null }` before any sync. The main app's page asks for it at load and after each of its requests (again a few seconds after a request that can write, once its sync has had time to end), and while the last sync failed it shows a notice with its message across the top of the page, until a later sync succeeds. The phone page shows none: its own sync already reports offline.
+The **full-sync setting** (env `ANKI_SYNC_FULL`: `leave` by default, `upload` or `download`) makes that choice in advance, for every such full sync, with nobody asked. Both instances take `leave`: a setting cannot tell a file that is behind (an instance left unused for weeks, a wrong `ANKI_COLLECTION`) from the one to keep, and would replace the other instance's collection with it.
+
+After the editing instance uploaded for a schema change of its own, the reviews instance's next sync waits for a choice, and `download` is the one that keeps the change. An upload and a download can both lose answers given on the phone: the ones sent to the sync server after the uploading instance's last fetch, and the ones the downloading instance had not sent yet. They remain in `review_log.jsonl`, and are not replayed again.
+
+<a id="sync-status"></a>The **sync status** is the outcome of the instance's last collection sync, a fetch or the sync after a write, kept in memory (and a failure logged in the server's output): ok, or failed with a message, and with what the file holds while the instance waits for a full-sync choice. The sync after a write runs after the reply, so its outcome cannot ride on that reply: `GET /api/anki/sync` returns the status, `{ "ok": true, "message": null }` before any sync. The main app's page asks for it at load and after each of its requests (again a few seconds after a request that can write, once its sync has had time to end), and while the last sync failed it shows a notice with its message across the top of the page, until a later sync succeeds. While the instance waits for a full-sync choice, the notice also shows what the file holds and two buttons, « Send this collection » (`upload`) and « Take the sync server's » (`download`); each asks for confirmation, and the page reloads after a download. The phone page shows none: its own sync already reports offline.
+
+### Backups
+
+A **backup** is a copy of the collection written by the anki library in Anki's own backup format (a `.colpkg` file, media not included, which Anki desktop imports), in the **backup folder**: env `ANKI_BACKUP_DIR`, by default `backups` beside the collection file. An instance makes one at two moments:
+
+- **When an action opens the file**, before its fetch, if the collection changed since the last backup and that backup is more than 30 minutes old. A backup that fails is logged and the action goes on.
+- **Before a full sync**, upload or download, whatever the age of the last backup, unless that backup already holds the file as it is.
+
+Anki thins the folder after each backup, by the collection's own backup settings: 12 daily, 10 weekly and 9 monthly backups by default.
 
 ### Undo
 

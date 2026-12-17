@@ -62,10 +62,37 @@ async function refreshSyncStatus() {
   } catch (e) {
     return; // the server is down: the request that failed already says so
   }
+  applySyncStatus(status);
+}
+
+function applySyncStatus(status) {
   const notice = status && !status.ok ? status.message || "collection sync failed" : null;
-  if (notice === S.syncNotice) return;
+  const full = (notice && status.full_sync) || null;
+  if (notice === S.syncNotice && JSON.stringify(full) === JSON.stringify(S.syncFull)) return;
   S.syncNotice = notice;
+  S.syncFull = full;
   draw();
+}
+
+/* A full-sync choice (specs/00-overview.md#collection-sync): asked twice, since one side's
+   whole collection is replaced. After a download every note on the page is stale. */
+async function chooseFullSync(direction) {
+  const question = direction === "upload"
+    ? "Send this collection? It replaces the sync server's copy, and the other instance's at its next full sync."
+    : "Take the sync server's collection? It replaces this one; changes not sent yet are lost.";
+  if (!window.confirm(question)) return;
+  let status;
+  try {
+    status = await jfetch("/api/anki/sync/full", jsonBody("POST", { direction }));
+  } catch (e) {
+    window.alert("Full sync failed: " + (e && e.message ? e.message : e));
+    return;
+  }
+  if (status.ok && direction === "download") {
+    window.location.reload();
+    return;
+  }
+  applySyncStatus(status);
 }
 
 const API = {

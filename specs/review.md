@@ -169,7 +169,8 @@ All routes are under `/api`. Each request is one action of the [holding policy](
 | `DELETE /api/notes/{id}` | Delete a note |
 | `GET /api/models` | All note types and their field names |
 | `GET /api/media/{filename}` | One file from Anki's media folder, with its content type; 404 when missing or when the name has a path separator |
-| `GET /api/anki/sync` | `{ ok, message }` — the [sync status](./00-overview.md#collection-sync) of the app's last collection sync; never opens the collection |
+| `GET /api/anki/sync` | `{ ok, message, full_sync }` — the [sync status](./00-overview.md#sync-status) of the app's last collection sync, `full_sync` what the file holds while the instance waits for a [full-sync choice](./00-overview.md#collection-sync); never opens the collection |
+| `POST /api/anki/sync/full` | `{ direction: "upload" \| "download" }` — one collection sync run with that [full-sync choice](./00-overview.md#collection-sync); returns the sync status; 409 when the instance has no sync login |
 
 The workspace's own routes (`/api/workspace/…`) are specified in [workspace.md § API](./workspace.md#api).
 

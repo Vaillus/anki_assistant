@@ -6,6 +6,7 @@ A thin HTTP shell over `review.py`: parse the body, call the pure function, map 
 from __future__ import annotations
 
 import mimetypes
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -356,3 +357,18 @@ def get_sync_status(request: Request) -> SyncStatus:
     """The sync status of the app's last collection sync (specs/00-overview.md#collection-sync),
     which the main page shows as a notice while it failed. Never opens the collection."""
     return _anki(request).last_sync or SyncStatus(ok=True, message=None)
+
+
+class FullSyncBody(BaseModel):
+    direction: Literal["upload", "download"]
+
+
+@router.post("/anki/sync/full")
+def resolve_full_sync(request: Request, body: FullSyncBody) -> SyncStatus:
+    """One collection sync run with a full-sync choice
+    (specs/00-overview.md#collection-sync)."""
+    anki = _anki(request)
+    if anki.auth is None:
+        raise HTTPException(status_code=409, detail="This instance runs no collection sync")
+    with _anki_errors():  # the sync opens the file itself: not inside an action
+        return anki.resolve_full_sync(body.direction)

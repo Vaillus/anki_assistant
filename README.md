@@ -29,10 +29,11 @@ uv run anki login      # once: keeps the sync key in .env, so the app syncs its 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ANKI_COLLECTION` | the only profile's | Path to `collection.anki2` (e.g. `~/Library/Application Support/Anki2/User 1/collection.anki2`). |
+| `ANKI_COLLECTION` | the only profile's | Path to `collection.anki2` (e.g. `~/Library/Application Support/Anki2/User 1/collection.anki2`). Required when `ANKI_SYNC_HKEY` is set. |
 | `ANKI_SYNC_HKEY` | unset | The key `anki login` writes. Unset: no collection sync. |
 | `ANKI_SYNC_ENDPOINT` | unset | URL of the sync server (e.g. `http://127.0.0.1:5073/`). Unset: AnkiWeb. |
-| `ANKI_SYNC_FULL` | `leave` | What to do with a full sync the action in progress did not cause: `leave`, `upload` (editing instance) or `download` (reviews instance). |
+| `ANKI_SYNC_FULL` | `leave` | What to do with a full sync the action in progress did not cause: `leave` (the app asks which collection to keep), or always `upload` or `download`, with nobody asked. |
+| `ANKI_BACKUP_DIR` | `backups` beside the collection | Folder of the backups the app makes when an action opens a changed collection (at most one per 30 minutes) and before a full sync. |
 | `ANKI_SYNC_DELAY` | `0` | Seconds between the last write and its collection sync. |
 
 The sync server is Anki's own, part of the `anki` package:

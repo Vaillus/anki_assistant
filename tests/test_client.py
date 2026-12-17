@@ -6,6 +6,7 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from anki.collection import Collection
@@ -15,6 +16,7 @@ from anki.sync_pb2 import SyncCollectionResponse
 from anki_assistant.client import (
     FULL_SYNC_MESSAGE,
     AnkiClient,
+    AnkiError,
     CollectionLocked,
     SyncStatus,
     anki_client_from_env,
@@ -224,8 +226,120 @@ def test_client_from_env_full_sync_setting(tmp_path: Path) -> None:
         anki_client_from_env({"ANKI_COLLECTION": path, "ANKI_SYNC_FULL": "sideways"})
 
 
-def test_full_sync_message() -> None:
-    assert "ANKI_SYNC_FULL" in FULL_SYNC_MESSAGE
+def test_a_sync_login_needs_a_named_collection(tmp_path: Path) -> None:
+    with pytest.raises(AnkiError, match="ANKI_COLLECTION"):
+        anki_client_from_env({"ANKI_SYNC_HKEY": "k"})
+    named = anki_client_from_env({"ANKI_SYNC_HKEY": "k"}, collection=tmp_path / "c.anki2")
+    assert named.path == tmp_path / "c.anki2"
+
+
+def test_client_from_env_backup_folder(tmp_path: Path) -> None:
+    path = str(tmp_path / "c.anki2")
+    assert anki_client_from_env({"ANKI_COLLECTION": path}).backup_dir == tmp_path / "backups"
+    other = anki_client_from_env({"ANKI_COLLECTION": path, "ANKI_BACKUP_DIR": str(tmp_path / "b")})
+    assert other.backup_dir == tmp_path / "b"
+
+
+def backups(folder: Path) -> list[Path]:
+    return sorted(folder.glob("*.colpkg")) if folder.exists() else []
+
+
+def test_an_action_backs_up_a_changed_collection_once(tmp_path: Path) -> None:
+    folder = tmp_path / "backups"
+    client = AnkiClient(new_collection(tmp_path / "collection.anki2"), backup_dir=folder)
+    with client.action():
+        pass
+    assert len(backups(folder)) == 1
+    client.create_deck("a")
+    with client.action():
+        pass
+    assert len(backups(folder)) == 1, "the last backup is under 30 minutes old"
+
+
+def test_no_backup_folder_no_backup(tmp_path: Path) -> None:
+    client = AnkiClient(new_collection(tmp_path / "collection.anki2"))
+    with client.action():
+        pass
+    assert not (tmp_path / "backups").exists()
+
+
+class FullSyncServer:
+    """Stands for a sync server that asks for a full sync; records each one run."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.uploads: list[bool] = []
+        out = SimpleNamespace(required=REQ.FULL_SYNC, new_endpoint="", server_media_usn=0)
+        monkeypatch.setattr(Collection, "sync_collection", lambda col, auth, sync_media: out)
+        monkeypatch.setattr(Collection, "sync_media", lambda col, auth: None)
+        monkeypatch.setattr(
+            Collection, "media_sync_status", lambda col: SimpleNamespace(active=False)
+        )
+        monkeypatch.setattr(
+            Collection,
+            "full_upload_or_download",
+            lambda col, *, auth, server_usn, upload: self.uploads.append(upload),
+        )
+
+
+def syncing(tmp_path: Path, full_sync: str = "leave") -> AnkiClient:
+    return AnkiClient(
+        new_collection(tmp_path / "collection.anki2"),
+        auth=SyncAuth(hkey="key"),
+        fetch_after=60.0,
+        full_sync=full_sync,
+        backup_dir=tmp_path / "backups",
+    )
+
+
+def test_a_full_sync_waits_for_a_choice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    server = FullSyncServer(monkeypatch)
+    client = syncing(tmp_path)
+    client.create_deck("a")
+    wait_idle(client)
+    status = client.sync_status()
+    assert status is not None and not status.ok and status.message == FULL_SYNC_MESSAGE
+    assert status.full_sync is not None
+    assert (status.full_sync.notes, status.full_sync.last_review) == (0, None)
+    assert server.uploads == [], "nothing sent, nothing received"
+
+
+@pytest.mark.parametrize(("direction", "upload"), [("upload", True), ("download", False)])
+def test_a_full_sync_choice_runs_it_after_a_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, direction: str, upload: bool
+) -> None:
+    server = FullSyncServer(monkeypatch)
+    client = syncing(tmp_path)
+    with client.action():
+        pass
+    client.create_deck("a")  # changed since the backup the first action made
+    time.sleep(1.1)  # a backup is named to the second
+    status = client.resolve_full_sync(direction)
+    assert status.ok and status.full_sync is None
+    assert server.uploads[-1:] == [upload]
+    assert len(backups(tmp_path / "backups")) == 2, "one more, though the last is recent"
+    with client.action():  # the file was released
+        pass
+
+
+def test_no_full_sync_without_its_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    server = FullSyncServer(monkeypatch)
+    client = syncing(tmp_path, full_sync="upload")
+
+    def fail(col: Collection, **kwargs: object) -> bool:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Collection, "create_backup", fail)
+    status = client.resolve_full_sync("download")
+    assert not status.ok and "disk full" in (status.message or "")
+    assert server.uploads == []
+
+
+def test_a_full_sync_choice_needs_a_direction_and_a_login(tmp_path: Path) -> None:
+    client = AnkiClient(new_collection(tmp_path / "collection.anki2"))
+    with pytest.raises(ValueError, match="direction"):
+        client.resolve_full_sync("sideways")
+    with pytest.raises(AnkiError, match="sync login"):
+        client.resolve_full_sync("upload")
 
 
 def test_client_from_env(tmp_path: Path) -> None:

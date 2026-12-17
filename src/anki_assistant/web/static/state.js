@@ -80,6 +80,7 @@ const S = {
   busy: false,
   error: "",
   syncNotice: null, // message of the last failed collection sync (specs/00-overview.md#collection-sync)
+  syncFull: null, // what the file holds, while the instance waits for a full-sync choice
   // column 3 (Source)
   corpus: null, // { deck, inherited_from, sources: [] }
   corpusLoading: false,

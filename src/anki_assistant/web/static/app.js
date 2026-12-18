@@ -216,6 +216,28 @@ async function submitNewDeck() {
   }
 }
 
+// specs/review.md#renaming-a-deck
+async function renameDeck(row) {
+  const typed = prompt("Nouveau nom du paquet", row.name);
+  if (typed === null || !typed.trim() || typed.trim() === row.name) return;
+  S.busy = true;
+  draw();
+  try {
+    const res = await API.renameDeck(row.id, typed.trim());
+    const old = row.name;
+    const follows = S.deck === old || (S.deck && S.deck.indexOf(old + "::") === 0);
+    const target = follows ? res.name + S.deck.slice(old.length) : null;
+    S.busy = false;
+    await loadDecks();
+    if (target) { S.deck = null; await selectDeck(target); }
+    else draw();
+  } catch (e) {
+    S.busy = false;
+    alert(e.message);
+    draw();
+  }
+}
+
 async function deleteDeck(name) {
   if (!confirm("Supprimer le paquet « " + name + " » et toutes ses cartes ?")) return;
   S.busy = true;
@@ -433,6 +455,7 @@ document.addEventListener("contextmenu", function (e) {
           off: !!d.group_refused, note: d.group_refused || "",
         })
       : "") +
+    ctxItem("ctx-rename-deck", deckName, "Renommer le paquet") +
     ctxItem("ctx-delete-deck", deckName, "Supprimer le paquet", { cls: "danger" });
   menu.style.left = e.clientX + "px";
   menu.style.top = e.clientY + "px";
@@ -457,6 +480,8 @@ document.addEventListener("contextmenu", function (e) {
       S.newDeck = { value: deck + "::", error: "" };
       S.refocus = "new-deck";
       draw();
+    } else if (act === "ctx-rename-deck" && row) {
+      renameDeck(row);
     } else if (act === "ctx-delete-deck") {
       deleteDeck(deck);
     } else if (act === "ctx-label" && row) {

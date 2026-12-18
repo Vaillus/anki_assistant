@@ -220,6 +220,40 @@ def test_delete_deck(anki: TempAnki):
     assert len(anki.cards) == 0
 
 
+def test_rename_deck_carries_sub_decks_and_corpora(anki: TempAnki):
+    note = anki.add("c::a::x", flags=(1,))
+    anki.add("c::b")
+    src = Source(deck="c::a", kind="web", target="https://w.example", id="wwwwww")
+    sub = Source(deck="c::a::x", kind="obsidian", target="X", id="xxxxxx")
+    store = FakeStore({"c::a": [src], "c::a::x": [sub], "c": [replace(src, id="cccccc")]})
+    store.save = lambda: None  # ty: ignore[invalid-assignment]
+    ids = {name: did for name, did in anki.all_decks()}
+
+    assert review.rename_deck(anki, store, ids["c::a"], " d::e ") == "d::e"
+
+    assert anki.decks_of(note) == ["d::e::x"]
+    assert "c::a" not in anki.decks
+    assert sorted(store.corpora) == ["c", "d::e", "d::e::x"]
+    assert [s.id for s in store.corpora["d::e::x"]] == ["xxxxxx"]
+    assert anki.flagged_cards("d::e::x"), "the flag stays"
+
+
+def test_rename_deck_refusals(anki: TempAnki, store: FakeStore):
+    for deck in ("c::a", "c::b", "m"):
+        anki.add(deck)
+    ids = {name: did for name, did in anki.all_decks()}
+    with pytest.raises(review.DeckAlreadyExists):
+        review.rename_deck(anki, store, ids["c::a"], "c::b")
+    with pytest.raises(review.DeckRenameRefused):
+        review.rename_deck(anki, store, ids["c::a"], "c::a::z")
+    with pytest.raises(review.DeckRenameRefused):
+        review.rename_deck(anki, store, ids["c"], "k", protected=["c::b", None])
+    with pytest.raises(KeyError):
+        review.rename_deck(anki, store, 999999, "z")
+    assert review.rename_deck(anki, store, ids["m"], "m") == "m"
+    assert {"c::a", "c::b", "m"} <= set(anki.decks)
+
+
 # ------------------------------------------------------------------- list_notes
 
 
@@ -613,6 +647,18 @@ def test_api_create_deck(api: TestClient, anki: TempAnki):
 
     dup = api.post("/api/decks", json={"name": "new::child"})
     assert dup.status_code == 409
+
+
+def test_api_rename_deck(api: TestClient, anki: TempAnki):
+    anki.add("a")
+    anki.add("b")
+    ids = {d["name"]: d["id"] for d in api.get("/api/decks").json()["decks"]}
+    resp = api.post("/api/decks/rename", json={"deck_id": ids["a"], "name": "z"})
+    assert resp.status_code == 200 and resp.json() == {"name": "z"}
+    assert "z" in anki.decks and "a" not in anki.decks
+    dup = api.post("/api/decks/rename", json={"deck_id": ids["a"], "name": "b"})
+    assert dup.status_code == 409
+    assert api.post("/api/decks/rename", json={"deck_id": 1234, "name": "q"}).status_code == 404
 
 
 def test_api_delete_deck(api: TestClient, anki: TempAnki):

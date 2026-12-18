@@ -97,6 +97,11 @@ class CreateDeckBody(BaseModel):
     name: str
 
 
+class RenameDeckBody(BaseModel):
+    deck_id: int
+    name: str
+
+
 class MoveBody(BaseModel):
     deck: str
 
@@ -219,6 +224,25 @@ def create_deck(request: Request, body: CreateDeckBody) -> dict[str, str]:
             name = review.create_deck(_anki(request), body.name)
         except review.DeckAlreadyExists as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"name": name}
+
+
+@router.post("/decks/rename")
+def rename_deck(request: Request, body: RenameDeckBody) -> dict[str, str]:
+    """Rename a deck and its sub-decks (specs/review.md#renaming-a-deck)."""
+    with _anki_errors(_anki(request)):
+        try:
+            name = review.rename_deck(
+                _anki(request),
+                _store(request),
+                body.deck_id,
+                body.name,
+                protected=_protected(request),
+            )
+        except (review.DeckAlreadyExists, review.DeckRenameRefused) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=f"No deck with id {body.deck_id}") from exc
     return {"name": name}
 
 

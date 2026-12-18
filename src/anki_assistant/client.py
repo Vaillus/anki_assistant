@@ -510,6 +510,12 @@ class AnkiClient:
                     col.decks.save(deck)
             return int(did or 0)
 
+    def rename_deck(self, deck_id: int, name: str) -> str:
+        """Rename a deck; its sub-decks follow. Returns the new name as Anki stores it."""
+        with self._use(write=True) as col:
+            col.decks.rename(DeckId(deck_id), name)
+            return col.decks.name(DeckId(deck_id))
+
     def own_card_ids(self, deck: str) -> list[int]:
         """Ids of the cards that sit directly in `deck`, not in one of its sub-decks."""
         with self._use() as col:

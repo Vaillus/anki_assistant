@@ -85,13 +85,23 @@ The app deck order and the labels live in the collection, as one JSON value of i
 Two entry points, same outcome:
 
 1. **Add-deck button** — a row at the top of the deck list (below the header), labelled "+ Add a deck". Clicking it opens an inline input where the user types the full deck name. An autocomplete dropdown suggests existing deck paths as the user types, so they can pick a parent prefix (e.g. selecting `Médecine::Cardio` and then typing `::Arythmies`).
-2. **Context menu** — right-clicking a deck row opens a context menu with "Nouveau sous-paquet" (opens the inline input pre-filled with the right-clicked deck's name followed by `::`), the [label](#labels) items, and "Supprimer le paquet" (deletes the deck and its cards after a `confirm()` prompt).
+2. **Context menu** — right-clicking a deck row opens a context menu with "Nouveau sous-paquet" (opens the inline input pre-filled with the right-clicked deck's name followed by `::`), the [label](#labels) items, "Renommer le paquet" ([Renaming a deck](#renaming-a-deck)), and "Supprimer le paquet" (deletes the deck and its cards after a `confirm()` prompt).
 
 Pressing `Entrée` in the input submits; `Échap` cancels and closes the input. The input is dismissed after a successful creation or on cancel.
 
 **Validation.** Before creating, the frontend checks that the name is non-empty and does not match an existing deck name (case-sensitive, against the loaded deck list). On conflict the input shows an inline error ("Ce paquet existe déjà") and stays open.
 
 **Creation.** `POST /api/decks` with `{ "name": "<full deck name>" }`. The server creates the deck, and any intermediate deck it needs. Returns the created deck name. On success the deck tree refreshes and the new deck is selected; it takes its place in the [app deck order](#tree-parent-and-the-app-deck-order) like any deck the order does not hold yet.
+
+### Renaming a deck
+
+« Renommer le paquet » in a deck row's right-click menu asks for the deck's new full name in a `prompt()`, pre-filled with its current full Anki name (number prefix included). A name with another `::` path puts the deck under another parent, as in Anki. An empty name, or the name unchanged, does nothing.
+
+A rename is refused, with its reason shown, when the new name is an existing deck's (« Ce paquet existe déjà »), when it puts the deck under itself, and when the deck is the [study deck](./priority.md#budget-filtering), the [mobile deck](./mobile.md#phone-app), or a deck above one of them: their names are set in the instance's settings.
+
+**What a rename changes.** In Anki, the deck and every deck under it take the new name; each card keeps its note, reviews and flag. This is a write to Anki, synced as after any write the app makes. The corpus filed under the deck's name, and under each of its sub-decks' names, is filed under the new names ([sources.md § Corpus](./sources.md#corpus)). The app deck order and the labels are keyed by deck id and stay as they are: a group turned into a label follows its new name, and a deck that changed tree parent lands among its new tree parent's decks like a deck the order does not hold yet. When the selected deck is the renamed deck or one under it, the selection follows it.
+
+`POST /api/decks/rename` with `{ "deck_id": <id>, "name": "<new full name>" }`. Returns the new name as Anki stores it.
 
 ## Queue (column 2)
 
@@ -153,6 +163,7 @@ All routes are under `/api`. Each request is one action of the [holding policy](
 | `GET /api/decks` | `{ decks, labels, priority_count }` — every row of the app's tree in order (deck id, full name, shown leaf, tree depth, tree parent id, label, flagged counts, source kinds, whether « Transformer en étiquette » is offered or why it is refused), the labels, and the [priority](./priority.md) note count |
 | `POST /api/decks` | Create a new deck |
 | `DELETE /api/decks` | Delete a deck (cards move to Default) |
+| `POST /api/decks/rename` | `{ deck_id, name }` — [rename](#renaming-a-deck) a deck and its sub-decks; 409 when refused |
 | `POST /api/decks/move` | `{ deck_id, before? , after? }` — [move](#moving-a-deck) a deck before or after a deck of its tree parent; 409 when that deck is under another tree parent |
 | `PUT /api/decks/label` | `{ deck_id, label_id? , name? }` — set an existing label, or a new one by name, on a deck; `{ deck_id }` alone takes off the label set on it; 409 when refused |
 | `GET /api/decks/group-label?deck_id=` | What turning a group into a label would do: `{ refused, own_cards, misc, misc_exists, sources }` |

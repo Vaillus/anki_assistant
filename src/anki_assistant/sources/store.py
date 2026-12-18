@@ -489,6 +489,20 @@ class SourceStore:
         self._forget_unlisted()
         self.save()
 
+    def rename_deck(self, old: str, new: str) -> None:
+        """File the corpora of `old` and of every deck under it under the new names (a deck
+        renamed in the app, specs/review.md#renaming-a-deck). A corpus already filed under a new
+        name keeps its sources first."""
+        moved = [deck for deck in self.lists if deck == old or deck.startswith(old + "::")]
+        if not moved:
+            return
+        for deck in moved:
+            ids = self.lists.pop(deck)
+            target = new + deck[len(old) :]
+            own = self.lists.get(target, [])
+            self.lists[target] = own + [sid for sid in ids if sid not in own]
+        self.save()
+
     def coverage(self, deck_names: list[str]) -> dict[str, Source | None]:
         """Every deck mapped to its effective first source (inherited included), or None."""
         return {deck: self.get(deck) for deck in deck_names}

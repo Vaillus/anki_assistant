@@ -319,16 +319,16 @@ def test_batch_deck_order_decides_which_cards_are_taken(anki: PhoneAnki) -> None
     n_ax = anki.new_card(deck="courant::A::x", queue=0, due=3)
 
     got = [(c.card_id, c.day, c.kind) for c in build(anki).cards]
-    # Day 1 takes no new card: the parent deck `courant`, before its sub-decks, is in play.
-    # On day 2 the new-card deck is `courant::A`, first in the deck order (n_ax is lower).
+    # New cards by deck order first: `courant::A` before its sub-deck, whatever the positions
+    # (n_ax is lower); `courant::b` last. Deck priority is the phone's, not the batch's.
     assert got == [
         (r_root, 1, "review"),
         (r_a_early, 1, "review"),
+        (n_a, 1, "new"),
         (r_a_late, 2, "review"),
         (r_b, 2, "review"),
-        (n_a, 2, "new"),
+        (n_ax, 2, "new"),
     ]
-    assert n_ax not in {c for c, _, _ in got}
 
 
 def test_batch_interday_learning_by_deck_order(anki: PhoneAnki) -> None:
@@ -372,33 +372,21 @@ def test_batch_mixes_interday_learning_and_new_cards_into_reviews(anki: PhoneAnk
     ]
 
 
-def test_new_cards_wait_while_a_deck_before_is_in_play(anki: PhoneAnki) -> None:
-    rebuilt_days_only(anki, 10, 5)
-    code = anki.new_card(deck="courant::code", rel_due=1)
-    learn = anki.new_card(deck="courant::code", queue=3, rel_due=2)
-    n_code = anki.new_card(deck="courant::code", queue=0, due=9)
-    n_ro = [anki.new_card(deck="courant::ro", queue=0, due=d) for d in (1, 2)]
-    n_zz = anki.new_card(deck="courant::zz", queue=0, due=3)
-    anki.new_card(deck="courant::ro", rel_due=1)  # a review of a later deck blocks nothing
-
-    got = [(c.card_id, c.day, c.kind) for c in build(anki).cards]
-    # Day 1: code is in play (a review due) and has a new card, ro's new cards wait. Day 2:
-    # code holds only an interday learning card, which holds nothing back.
-    news = [(c, d) for c, d, k in got if k == "new"]
-    assert news == [(n_code, 1), (n_ro[0], 2), (n_ro[1], 2), (n_zz, 2)]
-    assert {code, learn} <= {c for c, _, _ in got}
-
-
-def test_new_cards_come_in_once_the_decks_before_are_done(anki: PhoneAnki) -> None:
+def test_new_cards_of_later_decks_are_in_the_batch_while_a_deck_before_has_reviews(
+    anki: PhoneAnki,
+) -> None:
     rebuilt_days_only(anki, 10, 3)
-    anki.new_card(deck="courant::code", rel_due=1)
+    code = anki.new_card(deck="courant::code", rel_due=1)
     n_ro = [anki.new_card(deck="courant::ro", queue=0, due=d) for d in (2, 1)]
     n_zz = [anki.new_card(deck="courant::zz", queue=0, due=d) for d in (0, 5)]
 
-    got = [(c.card_id, c.day, c.kind) for c in build(anki).cards if c.kind == "new"]
-    # Day 2: code has nothing left. ro's new cards come first, and the quota of 3 they leave
-    # unused goes to zz, the next open deck.
-    assert got == [(n_ro[1], 2, "new"), (n_ro[0], 2, "new"), (n_zz[0], 2, "new")]
+    got = [(c.card_id, c.day, c.kind) for c in build(anki).cards]
+    # Day 1: code has a review due, yet ro's and zz's new cards are in the batch, by deck order
+    # then position, so the phone shows them once that review is answered, without a sync.
+    # The quota ro leaves unused goes to zz.
+    assert (code, 1, "review") in got
+    news = [(c, d) for c, d, k in got if k == "new"]
+    assert news == [(n_ro[1], 1), (n_ro[0], 1), (n_zz[0], 1), (n_zz[1], 2)]
 
 
 def test_new_cards_come_in_on_day0_once_a_deck_before_is_done_today(anki: PhoneAnki) -> None:

@@ -255,9 +255,10 @@ def _select(
     Every day, day 0 included, is rebuilt: its cards not taken by an earlier day are gathered
     in the order settings' order, then cut at its quota. Anki's study queue is not used, so
     sub-deck limits and sibling burying do not apply, and the new quota is independent of the
-    review quota (Anki caps new cards by what the reviews left). A day's new cards come from
-    its open decks only, one deck after the other (deck priority). Without order settings,
-    every option keeps its default. `deck_key` sorts deck names in the deck order.
+    review quota (Anki caps new cards by what the reviews left). A day's new cards are the first
+    ones in deck order, from every deck: the phone holds back those a deck before still has a
+    review to do for (deck priority). Without order settings, every option keeps its default.
+    `deck_key` sorts deck names in the deck order.
     """
     order = order or OrderSettings()
     days = range(len(quotas))
@@ -267,9 +268,6 @@ def _select(
     wanted = set().union(*due_by.values(), new_ids)
     infos = {c.card_id: c for c in anki.cards_info(sorted(wanted))}
 
-    def new_key(c: Card) -> tuple[Any, ...]:
-        return (deck_key(c.deck_name), c.due, c.ord) if order.new_by_deck else (c.due, c.ord)
-
     def review_key(c: Card) -> tuple[Any, ...]:
         by_due = (c.due, c.card_id)
         return (deck_key(c.deck_name), *by_due) if order.review_by_deck else by_due
@@ -277,7 +275,11 @@ def _select(
     def interday_key(c: Card) -> tuple[Any, ...]:
         return (deck_key(c.deck_name), c.due) if order.review_by_deck else (c.due,)
 
-    new_cards = sorted((infos[c] for c in new_ids if c in infos), key=new_key)
+    # Deck priority's new order: deck order, then position (specs/mobile.md#deck-priority).
+    new_cards = sorted(
+        (infos[c] for c in new_ids if c in infos),
+        key=lambda c: (deck_key(c.deck_name), c.due, c.ord),
+    )
 
     chosen: list[tuple[Card, int, CardKind]] = []
     taken: set[int] = set()
@@ -288,7 +290,6 @@ def _select(
         interday = sorted((c for c in pool if c.queue == 3), key=interday_key)
         reviews = sorted((c for c in pool if c.queue == 2), key=review_key)
         news = [c for c in new_cards if c.card_id not in taken]
-        news = _from_open_decks(news, {c.deck_name for c in reviews}, deck_key)
         # Interday learning takes the review quota before the reviews (Anki's v3 scheduler).
         room = max(quota.review, 0)
         intra: list[tuple[Card, CardKind]] = [(c, "learn") for c in intraday]
@@ -302,14 +303,6 @@ def _select(
             taken.add(card.card_id)
             chosen.append((card, day, kind))
     return chosen
-
-
-def _from_open_decks(news: list[Card], in_play: set[str], deck_key: DeckKey) -> list[Card]:
-    """The new cards of the day's open decks (specs/mobile.md#deck-priority): the decks no
-    deck in play comes before, by deck order then position."""
-    first = min((deck_key(d) for d in in_play), default=None)
-    open_ = [c for c in news if first is None or not first < deck_key(c.deck_name)]
-    return sorted(open_, key=lambda c: (deck_key(c.deck_name), c.due, c.ord))
 
 
 def _templates(anki: AnkiClient, models: Iterable[str]) -> dict[str, dict[str, dict[str, str]]]:

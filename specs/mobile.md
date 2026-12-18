@@ -55,7 +55,7 @@ Anki's **study queue** of a deck is the ordered cards Anki's scheduler would sho
 |---|---|---|
 | Which cards | Anki's scheduler's | due by that day, not taken by an earlier day |
 | Review and new limit | the effective deck limit of the deck and of each sub-deck, minus what Anki counts as studied today; new cards also capped by what the reviews left of the review limit | the day's daily quota (table above); sub-deck limits ignored; the new quota independent of the review quota |
-| Order | every display-order option, sibling burying, Anki's deck order | the four display-order options below, in the app's [deck order](#deck-order); no sibling burying |
+| Order | every display-order option, sibling burying, Anki's deck order | the three display-order options below, in the app's [deck order](#deck-order); no sibling burying |
 | New cards | from every deck, by the preset's new-card order | from every deck, in deck order; the phone applies the [deck priority](#deck-priority) |
 | Suspended and buried cards | left out by Anki | left out by the search filter `-is:suspended -is:buried` (Anki's `is:new` and `prop:due` match them too) |
 | Flagged cards | shown | left out by the search filter `flag:0` |
@@ -66,14 +66,13 @@ A rebuilt day's cards are gathered in order, then cut at the quota, so the order
 
 | Option | Honoured value | Default |
 |---|---|---|
-| `newGatherPriority` + `newSortOrder` | `0` (Deck) with `1` (Order gathered): new cards by deck order, then position | new cards by position, then ordinal, across sub-decks |
 | `reviewOrder` | `2` (Deck, then due date): reviews and interday learning by deck order, then due | by due across sub-decks |
 | `interdayLearningMix` | `0` (Mix with reviews) | interday learning before the reviews |
 | `newMix` | `0` (Mix with reviews) | new cards after the reviews |
 
 <a id="deck-order"></a>**Deck order** is the [app deck order](./review.md#deck-tree-column-1): the app's deck tree read top to bottom, the decks under each tree parent in the order the app stores and each deck's sub-decks right after it. With nothing reordered, it is Anki's deck order (a parent before its sub-decks, siblings by name with case ignored). It sets a study order only when the mobile deck's preset honours one of the first two rows; a [label](./review.md#deck-tree-column-1) changes no study order, only a deck's place does. Anki desktop and AnkiMobile never see it: they keep Anki's deck order. **Review order** and **new order** are the orders the first two rows give.
 
-<a id="deck-priority"></a>**Deck priority** makes the decks learnt one after the other, whatever the preset says. A deck **comes before** another when it is earlier in the deck order, so a parent deck comes before its sub-decks. A deck's new cards come behind the new cards of the decks before it, and are held back while a deck before it still has a review to do. The new order is deck order then position, whatever the first row of the order settings says. The phone applies the holding back ([Phone queue](#phone-queue), rule 3), since it sees the reviews being done; the batch does not: each day carries the first new cards in deck order up to the day's new quota, from every deck, so that the phone holds the new cards it can release once the reviews before them are done, without a sync. Anki desktop and AnkiMobile apply no deck priority.
+<a id="deck-priority"></a>**Deck priority** makes the decks learnt one after the other, whatever the preset says. A deck **comes before** another when it is earlier in the deck order, so a parent deck comes before its sub-decks. A deck's new cards come behind the new cards of the decks before it, and are held back while a deck before it still has a review to do. The new order is deck order then position, whatever the preset's new-card order (`newGatherPriority`, `newSortOrder`) says. The phone applies the holding back ([Phone queue](#phone-queue), rule 3), since it sees the reviews being done; the batch does not: each day carries the first new cards in deck order up to the day's new quota, from every deck, so that the phone holds the new cards it can release once the reviews before them are done, without a sync. Anki desktop and AnkiMobile apply no deck priority.
 
 Within each rebuilt day:
 

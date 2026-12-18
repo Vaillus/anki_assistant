@@ -192,7 +192,6 @@ class OrderSettings:
     """The display-order options of the mobile deck's options group that the batch honours
     (specs/mobile.md#batch). False keeps the default order for that option."""
 
-    new_by_deck: bool = False
     review_by_deck: bool = False
     mix_interday: bool = False
     mix_new: bool = False
@@ -201,7 +200,6 @@ class OrderSettings:
 def order_settings(config: dict[str, Any]) -> OrderSettings:
     """The honoured order options of a deck's options group (`getDeckConfig`)."""
     return OrderSettings(
-        new_by_deck=config.get("newGatherPriority") == 0 and config.get("newSortOrder") == 1,
         review_by_deck=config.get("reviewOrder") == 2,
         mix_interday=config.get("interdayLearningMix") == 0,
         mix_new=config.get("newMix") == 0,

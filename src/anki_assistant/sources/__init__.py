@@ -27,6 +27,7 @@ from .store import (
     is_url,
     is_valid_pages,
     new_source_id,
+    text_from_page,
 )
 from .vault import vault_notes, vault_pdfs, zotero_open_uri
 from .web import _WEB_TEXT_CACHE, html_to_text
@@ -49,6 +50,7 @@ __all__ = [
     "is_url",
     "is_valid_pages",
     "new_source_id",
+    "text_from_page",
     "vault_notes",
     "vault_pdfs",
     "zotero_open_uri",

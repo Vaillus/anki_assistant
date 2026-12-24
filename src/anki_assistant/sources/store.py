@@ -147,6 +147,11 @@ class SourceText:
     extraction: str = ""
 
 
+def text_from_page(raw: str) -> SourceText:
+    """The text of a vault note the page sent, for a server without the vault."""
+    return SourceText(raw[:DEFAULT_MAX_CHARS], len(raw) > DEFAULT_MAX_CHARS, None)
+
+
 @dataclass
 class Source:
     """A source of a deck's corpus. `deck` is the deck the entry was written on.

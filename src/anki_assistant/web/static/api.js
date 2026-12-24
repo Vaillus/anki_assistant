@@ -132,6 +132,7 @@ const API = {
 
   // the vault, asked to the cockpit on this Mac (specs/sources.md#the-vault-from-the-page)
   vaultFiles: (targets) => jfetch(COCKPIT + "/api/shared-vault/files", jsonBody("POST", { targets })),
+  vaultTexts: (targets) => jfetch(COCKPIT + "/api/shared-vault/texts", jsonBody("POST", { targets })),
   vaultOpen: (target) => jfetch(COCKPIT + "/api/shared-vault/open", jsonBody("POST", { target })),
   passages: (ids) => jfetch(COCKPIT + "/api/shared-vault/passages?" + ids.map((i) => "id=" + q(i)).join("&")),
 

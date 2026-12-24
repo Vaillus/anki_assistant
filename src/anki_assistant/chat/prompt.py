@@ -150,6 +150,7 @@ def _fmt_card(card: WorkspaceCard, anchors: Sequence[CorpusEntry] = ()) -> str:
     lines += _fmt_flag_messages(card.flag_messages)
     if anchors:
         lines.append("- anchors: " + ", ".join(f"[{entry.id}] {entry.target}" for entry in anchors))
+    lines += [f"- made from this book passage: {passage}" for passage in card.passages]
     shown = "- raw fields (shown version)" if card.original_fields else "- raw fields"
     lines.append(f"{shown}:")
     for name, value in card.fields.items():

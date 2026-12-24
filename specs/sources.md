@@ -87,13 +87,14 @@ The app stores nothing of a passage and never writes one: the page asks the cock
 
 ## The vault from the page
 
-The instance that holds the up-to-date collection runs on a server without the vault, so it cannot tell whether a vault note or a PDF exists. The page can: it is open on the Mac, where the **cockpit** runs with the vault. Env `COCKPIT_URL` is the cockpit's address as the page reaches it (default `http://localhost:5040`). The page asks it for three things (`/api/shared-vault/…`, in the cockpit's own code):
+The instance that holds the up-to-date collection runs on a server without the vault, so it cannot tell whether a vault note or a PDF exists. The page can: it is open on the Mac, where the **cockpit** runs with the vault. Env `COCKPIT_URL` is the cockpit's address as the page reaches it (default `http://localhost:5040`). The page asks it for four things (`/api/shared-vault/…`, in the cockpit's own code):
 
 - which of the corpus's notes and PDFs the vault has: these are not missing, whatever the server says;
 - the text, book and chapter of the selected note's [passages](#passages);
-- to open one of them in Obsidian, or a PDF in the default app: a page asking the browser to follow `obsidian://` can be ignored by it.
+- to open one of them in Obsidian, or a PDF in the default app: a page asking the browser to follow `obsidian://` can be ignored by it;
+- the text of the corpus's vault notes, which it sends with each chat message ([chat.md § Vault notes sent by the page](./chat.md#vault-notes-sent-by-the-page)).
 
-When the cockpit does not answer, the sources are shown as the server sees them. What the chat reads is not concerned: Claude's tools run on the server, and still find no text for a vault note there.
+When the cockpit does not answer, the sources are shown, and read by the chat, as the server sees them. PDFs are extracted by the server, so the chat reads only those the server has. The [vault writes](#writing-to-the-vault) are the server's too, and are refused there.
 
 ## Writing to the vault
 

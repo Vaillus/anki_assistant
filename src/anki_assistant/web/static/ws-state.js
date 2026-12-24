@@ -472,6 +472,7 @@ function cardsForServer() {
     reason: c.reason,
     flag_messages: (c.flagMessages || []).map((m) => ({ ord: m.ord, at: m.at, text: m.text })),
     anchor_ids: c.anchors || [],
+    passages: passagesForChat(c),
     deleted: c.deleted,
     keep: (planCard(c) || {}).action === "keep",
     defer: c.flag.on && !c.deleted,

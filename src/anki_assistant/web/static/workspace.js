@@ -76,7 +76,16 @@ async function sendChat() {
     landing = landing.then(fn).catch(() => {});
   };
   try {
+    // The vault is on this machine, not always on the server: its notes go with the message.
+    let texts = {};
+    try {
+      texts = await vaultTexts();
+    } catch (e) {
+      /* no cockpit here: the chat has what the server can read */
+    }
+    await loadPassages([...new Set(ws.cards.flatMap(passageIds))]);
     const payload = {
+      vault_texts: texts,
       deck: ws.deck,
       cards: cardsForServer(),
       source_ids: ws.chatSources.slice(),

@@ -105,6 +105,8 @@ class WorkspaceCard:
     reason: str = ""
     flag_messages: list[WorkspaceFlagMessage] = field(default_factory=list)
     anchor_ids: list[str] = field(default_factory=list)
+    #: The book passages the note was made from (specs/sources.md#passages), ready to read.
+    passages: list[str] = field(default_factory=list)
     deleted: bool = False
     keep: bool = False
     #: Deferred (« to review »): flag kept, `comment` written to `Back Extra` at validation.

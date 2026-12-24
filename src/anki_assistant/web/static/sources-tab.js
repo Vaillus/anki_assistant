@@ -82,6 +82,18 @@ async function markLocal(corpus) {
   }
 }
 
+/** The text of the deck's vault notes, by source id, for one turn of the chat. */
+async function vaultTexts() {
+  const notes = ((S.corpus || {}).sources || []).filter((s) => s.kind === "obsidian" && s.local);
+  if (!notes.length) return {};
+  const texts = await API.vaultTexts(notes.map((s) => s.target));
+  const byId = {};
+  notes.forEach((s) => {
+    if (s.target in texts) byId[s.id] = texts[s.target];
+  });
+  return byId;
+}
+
 async function openLocal(target) {
   try {
     await API.vaultOpen(target);
@@ -103,6 +115,14 @@ async function loadPassages(ids) {
     missing.forEach((id) => { S.passages[id] = null; });
   }
   draw();
+}
+
+/** A card's passages as Claude reads them: book, chapter, quote, Hugo's remark. */
+function passagesForChat(card) {
+  return passageIds(card)
+    .map((id) => S.passages[id])
+    .filter((p) => p && p !== "loading")
+    .map((p) => p.book + ", « " + p.chapter + " »: « " + p.text + " »" + (p.remark ? " (reader's remark: " + p.remark + ")" : ""));
 }
 
 const lookupVaultNotes = debounce(async (query) => {

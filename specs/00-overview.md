@@ -20,6 +20,7 @@ The user flags a card during an Anki review when something is wrong with it (too
 | [chat.md](./chat.md) | The conversation: system prompt, guidelines, read tools, proposal tools, source proposals |
 | [theme.md](./theme.md) | Visual identity: terminal look, Omarchy palettes, two-layer colour architecture, picker, logo |
 | [mobile.md](./mobile.md) | Phone app: batch, Anki day, precomputed outcomes, phone queue, pending actions, sync, review log, tailnet gate |
+| [tools.md](./tools.md) | Anki tools: what a Claude conversation outside the app can look up, add and edit, over SSH |
 | [study.md](./study.md) | Study days: the mobile deck's reviewed and planned cards per Anki day, for other local apps |
 
 ## Architecture
@@ -40,7 +41,7 @@ graph LR
 
 **Where things are stored.** Anki is the store for notes, and for the [app deck order and the labels](./review.md#where-the-app-stores-it) and the [flag messages](./notes.md#flag-message), kept in the collection's config; `sources.json` is the store for corpora and anchors; `guidelines.md` is the store for the chat's [guidelines](./chat.md#guidelines); `review_log.jsonl` and `mobile_actions.jsonl` hold the phone's [review log](./mobile.md#review-log) and the action ids already synced; the workspace and its conversation live in browser memory and are dropped when the workspace closes. No database.
 
-**Who writes to Anki.** Five paths only: « Keep » in the queue clears a flag ([review.md § Decisions](./review.md#decisions)); the deck tree creates, renames and deletes decks ([review.md § Creating a deck](./review.md#creating-a-deck), [§ Renaming a deck](./review.md#renaming-a-deck)); turning a group into a label moves the group's own cards to a `misc` sub-deck ([review.md § Labels](./review.md#labels)); the workspace's « Apply » writes all its changes or none, with snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)); a phone [sync](./mobile.md#sync) replays answers, sets or clears the orange flag and records flag messages, suspends, and re-dates replayed cards. The server keeps one snapshot for « Undo last validation ».
+**Who writes to Anki.** Six paths only: « Keep » in the queue clears a flag ([review.md § Decisions](./review.md#decisions)); the deck tree creates, renames and deletes decks ([review.md § Creating a deck](./review.md#creating-a-deck), [§ Renaming a deck](./review.md#renaming-a-deck)); turning a group into a label moves the group's own cards to a `misc` sub-deck ([review.md § Labels](./review.md#labels)); the workspace's « Apply » writes all its changes or none, with snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)); a phone [sync](./mobile.md#sync) replays answers, sets or clears the orange flag and records flag messages, suspends, and re-dates replayed cards; the [Anki tools](./tools.md) add and edit notes. The server keeps one snapshot for « Undo last validation ».
 
 **How the app reaches Anki.** See [Anki](#anki) below.
 
@@ -149,6 +150,7 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/web/routes_chat.py` | `/api/chat` (SSE) | [chat.md](./chat.md#api) |
 | `src/anki_assistant/web/routes_mobile.py` | `/api/mobile/batch`, `/api/mobile/sync`, `/api/mobile/media/{filename}`, the page under `/m`, the phone port's shell files | [mobile.md](./mobile.md#api) |
 | `src/anki_assistant/web/routes_study.py` | `/api/study/reviews` | [study.md](./study.md#api) |
+| `src/anki_assistant/tools.py`, `src/anki_assistant/web/routes_tools.py` | The Anki tools and `/api/tools` | [tools.md](./tools.md) |
 | `src/anki_assistant/web/gate.py` | Tailnet gate middleware (phone app only) | [mobile.md](./mobile.md#tailnet-gate) |
 | `src/anki_assistant/web/render.py` | Field display transform | [review.md](./review.md#rendering) |
 | `src/anki_assistant/web/errors.py` | Error mapping; holds the collection for one request | [review.md](./review.md#api) |

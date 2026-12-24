@@ -100,6 +100,20 @@ Settings, in `.env`:
 The phone port serves only `/m`, the page's static files and `/api/mobile/`; anything else
 is `404`. Answers given on the phone are appended to `review_log.jsonl` (gitignored).
 
+## Anki tools for Claude Code
+
+Claude Code can look decks and notes up, add notes and edit them, from any folder, by calling
+the running app on its server over SSH. Nothing is exposed: the app still listens on
+`127.0.0.1` only, and access is your SSH access. Nothing can be deleted this way. Details in
+[`specs/tools.md`](specs/tools.md).
+
+```bash
+ssh <server> "curl -s -H 'Content-Type: application/json' --data-binary @- \
+  http://127.0.0.1:5070/api/tools/search_notes" <<'JSON'
+{"deck": "My Deck", "query": "lagrangian", "limit": 5}
+JSON
+```
+
 ## Desktop launcher
 
 [`scripts/app/install.sh`](scripts/app/) builds **Anki Assistant.app** in `~/Applications`:

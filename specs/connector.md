@@ -50,6 +50,6 @@ An access token lasts one hour. Claude renews it with a refresh token, which ser
 
 ## Public address
 
-Claude reaches a custom connector from Anthropic's servers, on a public HTTPS address on port 443. [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives one without a domain name. A port of a Tailscale node is either private (`serve`) or public (`funnel`), and the server's 443 already serves the phone app privately; so the connector gets a **second node** on the same machine, with its own name, run in a container ([`scripts/connector/`](../scripts/connector/compose.yaml)). The phone app keeps its address, and its data on the phone.
+Claude reaches a custom connector from Anthropic's servers, on a public HTTPS address on port 443. [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives one without a domain name. A port of a Tailscale node is either private (`serve`) or public (`funnel`), and the server's 443 already serves the phone app privately; so the connector gets a **second node** on the same machine, with its own name, run in a container ([`scripts/connector/`](../scripts/connector/compose.yaml)). Starting the container publishes nothing: its right to use Funnel is checked first, then a separate command opens the address. The phone app keeps its address, and its data on the phone.
 
 The steps are in the [README](../README.md#claude-connector).

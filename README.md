@@ -108,30 +108,31 @@ edit them; it deletes nothing. Off until it is set up. Details in
 
 On the server that is always on, with Docker:
 
-1. **Check that your tailnet allows Funnel.** This only reads, and publishes nothing:
-
-   ```bash
-   tailscale status --json --peers=false | grep -E '"funnel"|"https"|cap/funnel-ports'
-   ```
-
-   A `"funnel"` line, an `"https"` line and a `funnel-ports` line that includes `443`: allowed.
-   No `"funnel"`: an admin of the tailnet must allow it in the access controls. No `"https"`: HTTPS
-   certificates must be enabled in the admin console's DNS page.
-2. **Settings.** Add to `.env`, then restart `anki-web`:
+1. **Settings.** Add to `.env`, then restart `anki-web`:
 
    ```bash
    CONNECTOR_URL=https://anki-connector.<tailnet>.ts.net
    CONNECTOR_PASSWORD=<16 characters or more>
    ```
-3. **Open the address to the internet:**
+2. **Start the connector's own Tailscale node.** This publishes nothing yet:
 
    ```bash
    docker compose -f scripts/connector/compose.yaml up -d
    docker compose -f scripts/connector/compose.yaml logs    # open the login link it prints
+   docker compose -f scripts/connector/compose.yaml exec tailscale \
+     tailscale status --json --peers=false | grep -E '"DNSName"|"funnel"|"https"|cap/funnel-ports'
    ```
 
-   If Tailscale names the machine otherwise (`anki-connector-1`), put that name in
-   `CONNECTOR_URL` and restart `anki-web`.
+   `DNSName` must be the host of `CONNECTOR_URL` (Tailscale may have named it
+   `anki-connector-1`); if not, correct `CONNECTOR_URL` and restart `anki-web`. A `"funnel"`
+   line, an `"https"` line and a `funnel-ports` line that includes `443` mean this node may use
+   Funnel. The right is the node's own: the server's node can lack it, for instance when it is
+   registered under a tag. Without it, an admin of the tailnet has to grant it.
+3. **Open the address to the internet**, when whoever runs the server and the tailnet agrees:
+
+   ```bash
+   docker compose -f scripts/connector/compose.yaml exec tailscale tailscale funnel --bg 5072
+   ```
 4. **Add it to Claude:** Settings → Connectors → add a custom connector, with the address
    `https://anki-connector.<tailnet>.ts.net/mcp`, then type the password on the page that opens.
 

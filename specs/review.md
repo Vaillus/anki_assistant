@@ -22,6 +22,12 @@ By default only decks with a rolled-up count above zero are shown (the **flagged
 
 Anki desktop and AnkiMobile know nothing of the app's tree: they keep Anki's deck order and show no label.
 
+### Searching a deck
+
+A field at the top of the column narrows the rows as the user types. A deck matches when its full Anki name or its label's name holds every word typed, case and accents ignored. The rows show the matching decks, with or without flagged notes whatever the view, each under the decks above it in the app's tree.
+
+`Enter` opens the first matching deck whose own leaf name holds the words typed, or else the first matching deck. The text stays until it is erased or `Escape` is pressed, which brings back the whole view.
+
 ### Tree parent and the app deck order
 
 A deck's **tree parent** is the deck the app's tree shows it under: its Anki parent, or, when that parent is a group turned into a [label](#labels), that group's own tree parent. Top-level decks share one tree parent, the top of the tree.
@@ -200,6 +206,7 @@ With the workspace closed and no input focused:
 | `g` | Keep (clear flag on selected note) |
 | `p` | Skip (skip to next note) |
 | `Enter` | Open (open workspace on selected note) |
+| `/` | Go to the [deck search](#searching-a-deck) |
 | `Space` | Toggle question state (reveal / hide flagged clozes) |
 
 Keys are ignored while an input, textarea, or select is focused. Workspace keyboard shortcuts are specified in [workspace.md § Opening and closing](./workspace.md#opening-and-closing).

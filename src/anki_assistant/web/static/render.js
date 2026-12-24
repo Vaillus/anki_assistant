@@ -9,12 +9,21 @@ function draw() {
   const root = document.getElementById("app");
   if (!root) return;
   const scroll = captureScroll(root);
+  const search = document.activeElement;
+  const caret = search && search.getAttribute("data-input") === "deck-search" ? search.selectionStart : null;
   root.classList.toggle("has-notice", !!S.syncNotice);
   root.innerHTML =
     syncNotice() +
     '<div class="app">' + deckColumn() + queueColumn() + rightColumn() + "</div>" +
     themePicker() + wsOverlay();
   restoreScroll(root, scroll);
+  if (caret !== null && !S.refocus) {
+    const el = root.querySelector('[data-input="deck-search"]');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    }
+  }
   if (S.refocus) {
     const el = root.querySelector('[data-focus="' + S.refocus + '"]');
     S.refocus = null;
@@ -67,10 +76,6 @@ function restoreScroll(root, scroll) {
 /* ---------------- column 1 — decks ---------------- */
 
 function deckColumn() {
-  const decks = visibleDecks();
-  const rows = decks.length
-    ? decks.map(deckRow).join("")
-    : '<div class="empty">No flagged decks 🎉</div>';
   return (
     '<div class="col" data-scroll="decks">' +
     '<div class="col-head">' +
@@ -80,12 +85,26 @@ function deckColumn() {
     (S.showAllDecks ? "flagged only" : "all") +
     "</button>" +
     "</div>" +
+    '<input class="deck-search" type="search" data-input="deck-search" placeholder="search a deck ( / )" ' +
+    'aria-label="Search a deck" autocomplete="off" value="' + esc(S.deckQuery) + '">' +
     priorityRow() +
     '<button class="add-deck" data-act="new-deck">+ Add a deck</button>' +
     newDeckInput() +
-    rows +
+    '<div id="deck-rows">' + deckRows() + "</div>" +
     "</div>"
   );
+}
+
+function deckRows() {
+  const decks = visibleDecks();
+  if (decks.length) return decks.map(deckRow).join("");
+  return '<div class="empty">' + (S.deckQuery.trim() ? "No deck has that name" : "No flagged decks 🎉") + "</div>";
+}
+
+/* Only the rows are redrawn while typing: the field, and an accent being composed, stay. */
+function refreshDeckRows() {
+  const rows = document.getElementById("deck-rows");
+  if (rows) rows.innerHTML = deckRows();
 }
 
 function priorityRow() {

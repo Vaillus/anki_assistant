@@ -69,6 +69,7 @@ const S = {
   deck: null,
   priorityCount: 0,
   showAllDecks: false,
+  deckQuery: "", // what the deck search holds (specs/review.md#searching-a-deck)
   newDeck: null, // { value, error } while the create-deck input is open
   labels: [], // the labels of the app's tree: { id, name, color, group }
   drag: null, // { id, parent } while a deck row is dragged
@@ -133,6 +134,41 @@ function toggleReveal(noteId) {
   else S.revealed[noteId] = true;
 }
 
+/* ---------- deck search ---------- */
+
+/* Lowercase, without accents: « Économie » is found by « econ ». */
+function foldText(s) {
+  return String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/* The decks having every word of the query in their full name or their label's name, whether
+   or not they hold flagged notes. */
+function deckMatches() {
+  const words = foldText(S.deckQuery).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return (S.decks || []).filter((d) => {
+    const text = foldText(d.name + " " + ((d.label && d.label.name) || ""));
+    return words.every((w) => text.indexOf(w) >= 0);
+  });
+}
+
+/* The one « Enter » opens: a deck whose own name has the query's words, else the first match. */
+function bestDeckMatch() {
+  const words = foldText(S.deckQuery).split(/\s+/).filter(Boolean);
+  const found = deckMatches();
+  return found.find((d) => words.every((w) => foldText(d.leaf || d.name).indexOf(w) >= 0)) || found[0] || null;
+}
+
+/* The matches with the decks above them in the app's tree, in the tree's order. */
+function searchedDecks() {
+  const byId = new Map((S.decks || []).map((d) => [d.id, d]));
+  const shown = new Set();
+  deckMatches().forEach((d) => {
+    for (let x = d; x && !shown.has(x.id); x = byId.get(x.parent_id)) shown.add(x.id);
+  });
+  return (S.decks || []).filter((d) => shown.has(d.id));
+}
+
 /* ---------- state selectors ---------- */
 
 function visibleNotes() {
@@ -176,6 +212,7 @@ function deckLeaf(name) {
 }
 
 function visibleDecks() {
+  if (S.deckQuery.trim()) return searchedDecks();
   const all = S.decks || [];
   return S.showAllDecks ? all : all.filter((d) => (d.flagged_total || 0) > 0);
 }

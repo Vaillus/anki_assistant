@@ -1239,3 +1239,52 @@ def test_remove_card_frees_room_under_the_cap() -> None:
     )
     events = run_chat(client, cards=full)
     assert [e.data["kind"] for e in events if e.type == "proposal"] == ["remove", "edit"]
+
+
+def test_vault_notes_sent_by_the_page_are_read_and_only_those_of_the_corpus(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    from contextlib import nullcontext
+
+    from anki_assistant.sources import Source, SourceStore
+    from anki_assistant.web import routes_chat
+
+    client = make_client(monkeypatch)
+    app: Any = client.app
+    store = SourceStore(path=tmp_path / "sources.json")
+    store.vault.path = tmp_path / "no vault here"
+    notes = [
+        Source(deck="d", kind="obsidian", target=t, id=i) for t, i in (("A", "aa"), ("B", "bb"))
+    ]
+    store.set_corpus("d", notes)
+    app.state.store = store
+    app.state.anki = SimpleNamespace(model_names_and_fields=dict)
+    seen: dict[str, Any] = {}
+
+    async def fake_stream(_client: Any, deck: str, cards: Any, *args: Any, **_kw: Any) -> Any:
+        load_corpus, load_source = args[2], args[3]
+        seen["missing"] = [entry.missing for entry in load_corpus(deck)]
+        seen["text"] = load_source("aa")[1]
+        seen["absent"] = load_source("bb")[1].text
+        seen["passages"] = cards[0].passages
+        with pytest.raises(KeyError):
+            load_source("zz")
+        yield chat.ChatEvent("done", {})
+
+    monkeypatch.setattr(routes_chat, "get_client", object)
+    monkeypatch.setattr(routes_chat, "anki_errors", lambda *_: nullcontext())
+    monkeypatch.setattr(routes_chat, "stream_chat", fake_stream)
+    body = {
+        "deck": "d",
+        "cards": [{"wid": "1", "passages": ["Livre, « Un »: « x »"]}],
+        "vault_texts": {"aa": "z" * 60_001, "zz": "elsewhere"},
+    }
+    assert "event: done" in client.post("/api/chat", json=body).text
+    assert seen["missing"] == [False, True] and seen["absent"] == ""
+    assert len(seen["text"].text) == 60_000 and seen["text"].truncated
+    assert seen["passages"] == ["Livre, « Un »: « x »"]
+
+
+def test_a_cards_passage_is_told_with_the_card() -> None:
+    system = chat.build_system("d", [], [], [card(wid="1", note_id=1, passages=["Livre: « x »"])])
+    assert "- made from this book passage: Livre: « x »" in system[-1]["text"]

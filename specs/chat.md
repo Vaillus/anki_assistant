@@ -30,6 +30,12 @@ Source text enters the prompt in two ways, both visible to the user:
 
 - **Claude reads it.** The `read_source` tool returns a source's text into the current turn, and the log shows a reading summary so the user knows what was loaded. Reads are not carried to later turns; attaching is the way to keep a source in front of Claude.
 
+#### Vault notes sent by the page
+
+The server may not have the vault ([sources.md § The vault from the page](./sources.md#the-vault-from-the-page)). With each message, the page sends the text of the corpus's vault notes it could read through the cockpit (`vault_texts`, by source id), each capped like any [extracted text](./sources.md#text). For that turn they are what attaching and `read_source` give, before anything on the server's disk, and the index does not mark them missing. The server keeps nothing of them, and sends Anthropic only those the user attached or Claude read. An id outside the deck's corpus is ignored.
+
+The page also sends the text of the [passages](./sources.md#passages) each card was made from; they appear with the card in block 4.
+
 ### What Claude remembers between turns
 
 Only message text is re-sent across turns. Tool results — reads, proposals, additions — are not replayed. The client summarises them into the assistant text as bracketed notes (« [read: search_notes → 6 notes] », « [proposal: edit → card 1] », « [rejected version: 3 v2] ») so Claude knows what happened. Web citations survive the same way: the markers stay in the text and a bracket line lists the pages (« [sources: [1] https://…, [2] https://…] »); the numbering restarts at 1 on each turn. If Claude needs a read's content again, it reads again.

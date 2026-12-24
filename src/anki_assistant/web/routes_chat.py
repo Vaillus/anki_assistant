@@ -39,7 +39,7 @@ from anki_assistant.chat import (
     stream_chat,
 )
 from anki_assistant.client import AnkiClient
-from anki_assistant.sources import SourceStore
+from anki_assistant.sources import SourceStore, text_from_page
 from anki_assistant.web.errors import anki_errors
 
 router = APIRouter()
@@ -81,6 +81,7 @@ class CardIn(BaseModel):
     reason: str = ""
     flag_messages: list[FlagMessageIn] = Field(default_factory=list)
     anchor_ids: list[str] = Field(default_factory=list)
+    passages: list[str] = Field(default_factory=list)
     deleted: bool = False
     keep: bool = False
     defer: bool = False
@@ -101,6 +102,9 @@ class ChatRequest(BaseModel):
     cards: list[CardIn] = Field(default_factory=list)
     #: Attached sources (block 3 of the system prompt), by source id.
     source_ids: list[str] = Field(default_factory=list)
+    #: Text of the deck's vault notes by source id, read by the page on the Mac that has the
+    #: vault (specs/chat.md#vault-notes-sent-by-the-page). Used for this turn, never stored.
+    vault_texts: dict[str, str] = Field(default_factory=dict)
     messages: list[ChatMessage] = Field(default_factory=list)
     #: Optional: number of flagged notes in the deck, shown to Claude as deck context.
     flagged_count: int | None = None
@@ -282,7 +286,7 @@ def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
                 pages=source.pages,
                 note=source.note,
                 deck=source.deck,
-                missing=not source.exists(store.vault),
+                missing=source.id not in body.vault_texts and not source.exists(store.vault),
                 anchored_note_ids=store.anchors_to(source.id),
                 n_pages=source.pdf_n_pages() if source.kind == "pdf" else None,
                 toc=source.pdf_toc() if source.kind == "pdf" else [],
@@ -295,6 +299,8 @@ def post_chat(request: Request, body: ChatRequest) -> StreamingResponse:
         source = store.find(body.deck, source_id)
         if source is None:
             raise KeyError(f"unknown source: {source_id}")
+        if source.kind == "obsidian" and source_id in body.vault_texts:
+            return source, text_from_page(body.vault_texts[source_id])
         return source, source.text(store.vault)
 
     with anki_errors(anki):  # 503 while Anki desktop holds the collection

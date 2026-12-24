@@ -382,6 +382,8 @@ a { color: var(--accent); }
   margin: 8px 0 0;
 }
 .warn { color: var(--flag); font-size: 12px; }
+.passage { border: 1px solid var(--obsidianink); padding: 8px 10px; margin-bottom: 10px; }
+.passage blockquote { margin: 6px 0 0; white-space: pre-line; color: var(--ink); }
 .src-form { border: 1px dashed var(--line); padding: 10px; margin-top: 10px; }
 .src-form label { display: block; font-size: 11px; color: var(--muted); margin: 6px 0 2px; }
 .src-form input, .src-form select { width: 100%; }

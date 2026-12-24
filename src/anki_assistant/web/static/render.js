@@ -339,12 +339,14 @@ function rightColumn() {
 
 function sourcePane() {
   if (!S.deck) return '<div class="pane"><div class="empty">Pick a deck</div></div>';
-  if (S.deck === PRIORITY_DECK) return '<div class="pane"><div class="empty">Sources shown per deck</div></div>';
+  const passages = passageRows(selectedNote());
+  if (S.deck === PRIORITY_DECK)
+    return '<div class="pane">' + passages + '<div class="empty">Sources shown per deck</div></div>';
   if (S.corpusLoading && !S.corpus)
     return '<div class="pane"><div class="empty">loading…</div></div>';
   const c = S.corpus;
   const sources = (c && c.sources) || [];
-  let body = "";
+  let body = passages;
   if (c && c.inherited_from) {
     body +=
       '<div class="banner info">Corpus inherited from <b>' +
@@ -356,6 +358,32 @@ function sourcePane() {
     : '<div class="empty">No sources for this deck.</div>';
   body += S.srcForm ? sourceForm() : '<button data-act="add-src">+ add a source</button>';
   return '<div class="pane" data-scroll="source">' + body + "</div>";
+}
+
+/* The highlights the selected note was made from, above the deck's sources. */
+function passageRows(n) {
+  const ids = passageIds(n);
+  loadPassages(ids);
+  return ids
+    .map((id) => {
+      const p = S.passages[id];
+      if (p === "loading") return "";
+      if (!p) return '<div class="passage"><div class="warn">⚠ highlight ' + esc(id) + " not read: is the cockpit running?</div></div>";
+      return (
+        '<div class="passage"><div class="source-head"><span class="kind obsidian">passage</span> <b>' +
+        esc(p.book) +
+        '</b> <span class="muted small">· ' +
+        esc(p.chapter) +
+        '</span><span class="grow"></span><button class="ghost small" data-act="open-local" data-target="' +
+        esc(p.target) +
+        '">open ↗</button></div><blockquote>' +
+        esc(p.text) +
+        "</blockquote>" +
+        (p.remark ? '<div class="muted small">' + esc(p.remark) + "</div>" : "") +
+        "</div>"
+      );
+    })
+    .join("");
 }
 
 function sourceRow(s, i) {
@@ -376,7 +404,9 @@ function sourceRow(s, i) {
     "</b>" +
     (meta.length ? ' <span class="muted small">· ' + meta.join(" · ") + "</span>" : "") +
     '<span class="grow"></span>' +
-    (s.kind === "pdf" && s.exists
+    (s.local
+      ? '<button class="ghost small" data-act="open-local" data-target="' + esc(s.target) + '">open ↗</button> '
+      : s.kind === "pdf" && s.exists
       ? '<button class="ghost small" data-act="open-pdf" data-id="' +
         esc(s.id) +
         '">open ↗</button> '

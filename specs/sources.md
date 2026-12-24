@@ -79,6 +79,23 @@ Anchors follow the note through the writes of the workspace ([workspace.md § Va
 - **Split** → the kept original and the new fragments inherit the original's anchors.
 - **Create** → the new note gets the anchors chosen in the workspace, by default those of the note the workspace was opened on ([workspace.md § Opening and closing](./workspace.md#opening-and-closing)).
 
+## Passages
+
+An anchor names a document; a **passage** is the exact place in a book a note was made from: a Kobo highlight, which the cockpit imports and keeps. The note carries its id as an Anki tag, `kobo::<id>` (`k` and ten hexadecimal digits), set when the card is made (by the `add-anki-cards` skill, from the cockpit's conversation about a book). A tag, unlike an anchor, travels with the collection. A note can have several.
+
+The app stores nothing of a passage and never writes one: the page asks the cockpit for it ([below](#the-vault-from-the-page)).
+
+## The vault from the page
+
+The instance that holds the up-to-date collection runs on a server without the vault, so it cannot tell whether a vault note or a PDF exists. The page can: it is open on the Mac, where the **cockpit** runs with the vault. Env `COCKPIT_URL` is the cockpit's address as the page reaches it (default `http://localhost:5040`). The page asks it for four things (`/api/shared-vault/…`, in the cockpit's own code):
+
+- which of the corpus's notes and PDFs the vault has: these are not missing, whatever the server says;
+- the text, book and chapter of the selected note's [passages](#passages);
+- to open one of them in Obsidian, or a PDF in the default app: a page asking the browser to follow `obsidian://` can be ignored by it;
+- the text of the corpus's vault notes, which it sends with each chat message ([chat.md § Vault notes sent by the page](./chat.md#vault-notes-sent-by-the-page)).
+
+When the cockpit does not answer, the sources are shown, and read by the chat, as the server sees them. PDFs are extracted by the server, so the chat reads only those the server has. The [vault writes](#writing-to-the-vault) are the server's too, and are refused there.
+
 ## Writing to the vault
 
 The vault is the user's own notes. The app writes into it in exactly two ways, on vault notes only, and only behind a user click — a form, or « Apply » on a chat proposal ([chat.md § Proposal tools](./chat.md#proposal-tools)). Claude never writes on its own.
@@ -91,6 +108,8 @@ These two constraints are the whole safety story and are not to be relaxed for c
 ## Source tab
 
 The Source tab shows the effective corpus of the deck selected in column 1 ([review.md](./review.md)). When the corpus is inherited, a banner names the deck it comes from. Sources the selected note is anchored to come first, in anchor order, expanded; the others are collapsed to their header. A deck with no effective corpus shows « No sources for this deck. »
+
+Above the sources come the selected note's [passages](#passages): book, chapter, the quote, and « open ↗ » to its place in Obsidian. They follow the selection, in the priority queue too.
 
 Each source is a row:
 

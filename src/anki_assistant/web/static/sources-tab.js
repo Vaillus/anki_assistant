@@ -66,6 +66,65 @@ async function saveNewSource() {
   }
 }
 
+/** Mark the sources the Mac's vault has (`local`): this server may not have the vault itself.
+    When the cockpit does not answer, the sources stay as the server sees them. */
+async function markLocal(corpus) {
+  const files = ((corpus || {}).sources || []).filter((s) => s.kind !== "web");
+  if (!files.length) return;
+  try {
+    const has = await API.vaultFiles(files.map((s) => s.target));
+    files.forEach((s) => {
+      s.local = has[s.target] === true;
+      if (s.local) s.exists = true;
+    });
+  } catch (e) {
+    /* no cockpit on this machine */
+  }
+}
+
+/** The text of the deck's vault notes, by source id, for one turn of the chat. */
+async function vaultTexts() {
+  const notes = ((S.corpus || {}).sources || []).filter((s) => s.kind === "obsidian" && s.local);
+  if (!notes.length) return {};
+  const texts = await API.vaultTexts(notes.map((s) => s.target));
+  const byId = {};
+  notes.forEach((s) => {
+    if (s.target in texts) byId[s.id] = texts[s.target];
+  });
+  return byId;
+}
+
+async function openLocal(target) {
+  try {
+    await API.vaultOpen(target);
+  } catch (e) {
+    S.error = "Not opened: " + e.message;
+    draw();
+  }
+}
+
+/** Fetch the highlights not read yet, then draw. Called while drawing: it never draws at once. */
+async function loadPassages(ids) {
+  const missing = ids.filter((id) => !(id in S.passages));
+  if (!missing.length) return;
+  missing.forEach((id) => { S.passages[id] = "loading"; });
+  try {
+    const found = await API.passages(missing);
+    missing.forEach((id) => { S.passages[id] = found.find((p) => p.id === id) || null; });
+  } catch (e) {
+    missing.forEach((id) => { S.passages[id] = null; });
+  }
+  draw();
+}
+
+/** A card's passages as Claude reads them: book, chapter, quote, Hugo's remark. */
+function passagesForChat(card) {
+  return passageIds(card)
+    .map((id) => S.passages[id])
+    .filter((p) => p && p !== "loading")
+    .map((p) => p.book + ", « " + p.chapter + " »: « " + p.text + " »" + (p.remark ? " (reader's remark: " + p.remark + ")" : ""));
+}
+
 const lookupVaultNotes = debounce(async (query) => {
   if (!query || query.length < 2) return;
   try {

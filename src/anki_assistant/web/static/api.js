@@ -4,7 +4,7 @@
 "use strict";
 
 async function jfetch(url, opts) {
-  if (url !== SYNC_STATUS_URL) afterRequest(opts && opts.method);
+  if (url !== SYNC_STATUS_URL && url.indexOf(COCKPIT) !== 0) afterRequest(opts && opts.method);
   let res;
   try {
     res = await fetch(url, opts);
@@ -129,6 +129,13 @@ const API = {
   addSource: (deck, entry) => jfetch("/api/sources?deck=" + q(deck), jsonBody("POST", entry)),
   vaultNotes: (query) => jfetch("/api/vault/notes?q=" + q(query)),
   vaultPdfs: (query) => jfetch("/api/vault/pdfs?q=" + q(query)),
+
+  // the vault, asked to the cockpit on this Mac (specs/sources.md#the-vault-from-the-page)
+  vaultFiles: (targets) => jfetch(COCKPIT + "/api/shared-vault/files", jsonBody("POST", { targets })),
+  vaultTexts: (targets) => jfetch(COCKPIT + "/api/shared-vault/texts", jsonBody("POST", { targets })),
+  vaultOpen: (target) => jfetch(COCKPIT + "/api/shared-vault/open", jsonBody("POST", { target })),
+  passages: (ids) => jfetch(COCKPIT + "/api/shared-vault/passages?" + ids.map((i) => "id=" + q(i)).join("&")),
+
   anchors: (noteId) => jfetch("/api/sources/anchors?note_id=" + noteId),
   createSourceNote: (body) => jfetch("/api/sources/notes", jsonBody("POST", body)),
   openSourceFile: (deck, id) =>

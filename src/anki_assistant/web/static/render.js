@@ -339,12 +339,14 @@ function rightColumn() {
 
 function sourcePane() {
   if (!S.deck) return '<div class="pane"><div class="empty">Pick a deck</div></div>';
-  if (S.deck === PRIORITY_DECK) return '<div class="pane"><div class="empty">Sources shown per deck</div></div>';
+  const passages = passageRows(selectedNote());
+  if (S.deck === PRIORITY_DECK)
+    return '<div class="pane">' + passages + '<div class="empty">Sources shown per deck</div></div>';
   if (S.corpusLoading && !S.corpus)
     return '<div class="pane"><div class="empty">loading…</div></div>';
   const c = S.corpus;
   const sources = (c && c.sources) || [];
-  let body = "";
+  let body = passages;
   if (c && c.inherited_from) {
     body +=
       '<div class="banner info">Corpus inherited from <b>' +
@@ -356,6 +358,30 @@ function sourcePane() {
     : '<div class="empty">No sources for this deck.</div>';
   body += S.srcForm ? sourceForm() : '<button data-act="add-src">+ add a source</button>';
   return '<div class="pane" data-scroll="source">' + body + "</div>";
+}
+
+/* The highlights the selected note was made from, above the deck's sources. */
+function passageRows(n) {
+  const ids = passageIds(n);
+  loadPassages(ids);
+  return ids
+    .map((id) => {
+      const p = S.passages[id];
+      if (p === "loading") return "";
+      if (!p) return '<div class="passage"><div class="warn">⚠ highlight ' + esc(id) + " not found in the vault</div></div>";
+      return (
+        '<div class="passage"><div class="source-head"><span class="kind obsidian">passage</span> <b>' +
+        esc(p.book) +
+        '</b> <span class="muted small">· ' +
+        esc(p.chapter) +
+        '</span><span class="grow"></span><a href="' +
+        esc(p.uri) +
+        '" class="small">open ↗</a></div><blockquote>' +
+        esc(p.text) +
+        "</blockquote></div>"
+      );
+    })
+    .join("");
 }
 
 function sourceRow(s, i) {

@@ -66,6 +66,20 @@ async function saveNewSource() {
   }
 }
 
+/** Fetch the highlights not read yet, then draw. Called while drawing: it never draws at once. */
+async function loadPassages(ids) {
+  const missing = ids.filter((id) => !(id in S.passages));
+  if (!missing.length) return;
+  missing.forEach((id) => { S.passages[id] = "loading"; });
+  try {
+    const found = await API.passages(missing);
+    missing.forEach((id) => { S.passages[id] = found.find((p) => p.id === id) || null; });
+  } catch (e) {
+    missing.forEach((id) => { S.passages[id] = null; });
+  }
+  draw();
+}
+
 const lookupVaultNotes = debounce(async (query) => {
   if (!query || query.length < 2) return;
   try {

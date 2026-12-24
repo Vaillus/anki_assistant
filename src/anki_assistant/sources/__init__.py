@@ -5,7 +5,7 @@ This package is split into three modules:
 - ``store`` — data model (``Source``, ``Vault``, ``SourceText``), persistence
   (``SourceStore``), kind detection, page parsing.
 - ``web`` — web page fetching and HTML-to-text extraction.
-- ``vault`` — vault filesystem helpers (note listing, PDF listing, Zotero URI).
+- ``vault`` — vault filesystem helpers (note listing, PDF listing, book passages, Zotero URI).
 
 Every public name is re-exported here so that ``from anki_assistant.sources import X``
 keeps working unchanged.
@@ -28,7 +28,7 @@ from .store import (
     is_valid_pages,
     new_source_id,
 )
-from .vault import vault_notes, vault_pdfs, zotero_open_uri
+from .vault import Passage, find_passages, vault_notes, vault_pdfs, zotero_open_uri
 from .web import _WEB_TEXT_CACHE, html_to_text
 
 __all__ = [
@@ -36,6 +36,7 @@ __all__ = [
     "DEFAULT_VAULT",
     "KINDS",
     "Kind",
+    "Passage",
     "Source",
     "SourceStore",
     "SourceText",
@@ -45,6 +46,7 @@ __all__ = [
     "_page_numbers",
     "default_store_path",
     "detect_kind",
+    "find_passages",
     "html_to_text",
     "is_url",
     "is_valid_pages",

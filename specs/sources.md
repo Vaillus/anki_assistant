@@ -79,6 +79,14 @@ Anchors follow the note through the writes of the workspace ([workspace.md § Va
 - **Split** → the kept original and the new fragments inherit the original's anchors.
 - **Create** → the new note gets the anchors chosen in the workspace, by default those of the note the workspace was opened on ([workspace.md § Opening and closing](./workspace.md#opening-and-closing)).
 
+## Passages
+
+An anchor names a document; a **passage** is the exact place in a book a note was made from. It is a Kobo highlight, which the cockpit writes in the vault as a quote followed by an Obsidian block id (`^k` and ten hexadecimal digits), under its chapter's `##` heading, in a file named `<book> - highlights.md`.
+
+The note carries it as an Anki tag, `kobo::<block id>`, set when the card is made (by the `add-anki-cards` skill, from the cockpit's conversation about a book). A tag, unlike an anchor, travels with the collection sync: the card is created on the server's instance and edited on the Mac's, which has the vault. A note can have several.
+
+Passages are read from the vault at each request, never stored. One the vault no longer has is shown as missing. They need no source on the deck, and the app never writes them.
+
 ## Writing to the vault
 
 The vault is the user's own notes. The app writes into it in exactly two ways, on vault notes only, and only behind a user click — a form, or « Apply » on a chat proposal ([chat.md § Proposal tools](./chat.md#proposal-tools)). Claude never writes on its own.
@@ -91,6 +99,8 @@ These two constraints are the whole safety story and are not to be relaxed for c
 ## Source tab
 
 The Source tab shows the effective corpus of the deck selected in column 1 ([review.md](./review.md)). When the corpus is inherited, a banner names the deck it comes from. Sources the selected note is anchored to come first, in anchor order, expanded; the others are collapsed to their header. A deck with no effective corpus shows « No sources for this deck. »
+
+Above the sources come the selected note's [passages](#passages): book, chapter, the quote, and « open ↗ » to its place in Obsidian. They follow the selection, in the priority queue too.
 
 Each source is a row:
 
@@ -116,6 +126,7 @@ All routes are under `/api`. A deck travels in the query string, never in the pa
 | `POST /api/sources?deck=` | Append one source to a deck's own corpus (an inherited corpus is listed on the deck first, shared, not copied); auto-detects kind |
 | `GET /api/vault/notes?q=` | Vault note names containing `q`, for the form's autocompletion |
 | `GET /api/vault/pdfs?q=` | PDF paths under the vault whose filename contains `q`, for the form's autocompletion |
+| `GET /api/sources/passages?id=&id=` | The [passages](#passages) with these block ids: book, chapter, text, `obsidian://` link |
 | `GET /api/sources/anchors?note_id=` | A note's anchors, each qualified valid or dangling |
 | `PUT /api/sources/anchors?note_id=` | Replace a note's anchors, order kept |
 | `GET /api/sources/anchors/orphans` | Anchored note ids that Anki no longer knows |

@@ -129,6 +129,7 @@ const API = {
   addSource: (deck, entry) => jfetch("/api/sources?deck=" + q(deck), jsonBody("POST", entry)),
   vaultNotes: (query) => jfetch("/api/vault/notes?q=" + q(query)),
   vaultPdfs: (query) => jfetch("/api/vault/pdfs?q=" + q(query)),
+  passages: (ids) => jfetch("/api/sources/passages?" + ids.map((i) => "id=" + q(i)).join("&")),
   anchors: (noteId) => jfetch("/api/sources/anchors?note_id=" + noteId),
   createSourceNote: (body) => jfetch("/api/sources/notes", jsonBody("POST", body)),
   openSourceFile: (deck, id) =>

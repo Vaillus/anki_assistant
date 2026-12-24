@@ -84,6 +84,7 @@ const S = {
   // column 3 (Source)
   corpus: null, // { deck, inherited_from, sources: [] }
   corpusLoading: false,
+  passages: {}, // highlight id -> { book, chapter, text, uri }, "loading" or null (not in the vault)
   srcForm: null, // { kind, target, pages, note, copyInherited } while the add form is open
   // workspace (specs/workspace.md) — null when closed; see workspace.js for the shape
   ws: null,
@@ -141,6 +142,14 @@ function visibleNotes() {
 
 function noteById(id) {
   return ((S.notes && S.notes.notes) || []).find((n) => n.note_id === id) || null;
+}
+
+/* The book highlights a note was made from: its `kobo::<id>` tags (specs/sources.md#passages). */
+function passageIds(n) {
+  return ((n && n.tags) || [])
+    .map((t) => (/^kobo::(k[0-9a-f]{10})$/i.exec(t) || [])[1])
+    .filter(Boolean)
+    .map((id) => id.toLowerCase());
 }
 
 function selectedNote() {

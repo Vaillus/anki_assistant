@@ -81,11 +81,19 @@ Anchors follow the note through the writes of the workspace ([workspace.md § Va
 
 ## Passages
 
-An anchor names a document; a **passage** is the exact place in a book a note was made from. It is a Kobo highlight, which the cockpit writes in the vault as a quote followed by an Obsidian block id (`^k` and ten hexadecimal digits), under its chapter's `##` heading, in a file named `<book> - highlights.md`.
+An anchor names a document; a **passage** is the exact place in a book a note was made from: a Kobo highlight, which the cockpit imports and keeps. The note carries its id as an Anki tag, `kobo::<id>` (`k` and ten hexadecimal digits), set when the card is made (by the `add-anki-cards` skill, from the cockpit's conversation about a book). A tag, unlike an anchor, travels with the collection. A note can have several.
 
-The note carries it as an Anki tag, `kobo::<block id>`, set when the card is made (by the `add-anki-cards` skill, from the cockpit's conversation about a book). A tag, unlike an anchor, travels with the collection sync: the card is created on the server's instance and edited on the Mac's, which has the vault. A note can have several.
+The app stores nothing of a passage and never writes one: the page asks the cockpit for it ([below](#the-vault-from-the-page)).
 
-Passages are read from the vault at each request, never stored. One the vault no longer has is shown as missing. They need no source on the deck, and the app never writes them.
+## The vault from the page
+
+The instance that holds the up-to-date collection runs on a server without the vault, so it cannot tell whether a vault note or a PDF exists. The page can: it is open on the Mac, where the **cockpit** runs with the vault. Env `COCKPIT_URL` is the cockpit's address as the page reaches it (default `http://localhost:5040`). The page asks it for three things (`/api/shared-vault/…`, in the cockpit's own code):
+
+- which of the corpus's notes and PDFs the vault has: these are not missing, whatever the server says;
+- the text, book and chapter of the selected note's [passages](#passages);
+- to open one of them in Obsidian, or a PDF in the default app: a page asking the browser to follow `obsidian://` can be ignored by it.
+
+When the cockpit does not answer, the sources are shown as the server sees them. What the chat reads is not concerned: Claude's tools run on the server, and still find no text for a vault note there.
 
 ## Writing to the vault
 
@@ -126,7 +134,6 @@ All routes are under `/api`. A deck travels in the query string, never in the pa
 | `POST /api/sources?deck=` | Append one source to a deck's own corpus (an inherited corpus is listed on the deck first, shared, not copied); auto-detects kind |
 | `GET /api/vault/notes?q=` | Vault note names containing `q`, for the form's autocompletion |
 | `GET /api/vault/pdfs?q=` | PDF paths under the vault whose filename contains `q`, for the form's autocompletion |
-| `GET /api/sources/passages?id=&id=` | The [passages](#passages) with these block ids: book, chapter, text, `obsidian://` link |
 | `GET /api/sources/anchors?note_id=` | A note's anchors, each qualified valid or dangling |
 | `PUT /api/sources/anchors?note_id=` | Replace a note's anchors, order kept |
 | `GET /api/sources/anchors/orphans` | Anchored note ids that Anki no longer knows |

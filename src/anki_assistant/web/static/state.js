@@ -84,7 +84,7 @@ const S = {
   // column 3 (Source)
   corpus: null, // { deck, inherited_from, sources: [] }
   corpusLoading: false,
-  passages: {}, // highlight id -> { book, chapter, text, uri }, "loading" or null (not in the vault)
+  passages: {}, // highlight id -> { book, chapter, text, remark, target }, "loading" or null (unknown)
   srcForm: null, // { kind, target, pages, note, copyInherited } while the add form is open
   // workspace (specs/workspace.md) — null when closed; see workspace.js for the shape
   ws: null,

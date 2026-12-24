@@ -12,20 +12,18 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from anki_assistant import review
 from anki_assistant.client import AnkiClient
 from anki_assistant.sources import (
     Kind,
-    Passage,
     Source,
     SourceStore,
     detect_kind,
-    find_passages,
     is_url,
     is_valid_pages,
     vault_notes,
@@ -282,12 +280,6 @@ def get_vault_notes(request: Request, q: str = "") -> list[str]:
 @router.get("/vault/pdfs")
 def get_vault_pdfs(request: Request, q: str = "") -> list[str]:
     return vault_pdfs(_store(request).vault, q, limit=50)
-
-
-@router.get("/sources/passages")
-def get_passages(request: Request, id: Annotated[list[str], Query(max_length=50)]) -> list[Passage]:
-    """The book highlights with these block ids; one the vault no longer has is left out."""
-    return find_passages(_store(request).vault, set(id))
 
 
 # --------------------------------------------------------------------- anchors

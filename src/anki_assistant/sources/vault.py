@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import logging
-import re
 import sqlite3
-import urllib.parse
-from dataclasses import dataclass
 from pathlib import Path
 
 from . import store as _store
@@ -59,57 +56,6 @@ def vault_pdfs(vault: Vault, q: str = "", limit: int = 50) -> list[str]:
                 results.append(str(path))
     results.sort(key=str.lower)
     return results[:limit]
-
-
-PASSAGE_ID = re.compile(r"^k[0-9a-f]{10}$")
-_HIGHLIGHTS = " - highlights"
-
-
-@dataclass(frozen=True)
-class Passage:
-    """A highlight of a book, as the cockpit wrote it in the vault (specs/sources.md#passages)."""
-
-    id: str
-    book: str
-    chapter: str
-    text: str
-    uri: str
-
-
-def find_passages(vault: Vault, ids: set[str]) -> list[Passage]:
-    """The highlights with these block ids, looked for in the vault's highlights files."""
-    wanted = {i for i in ids if PASSAGE_ID.match(i)}
-    if not wanted or not vault.path.exists():
-        return []
-    found: list[Passage] = []
-    for path in sorted(vault.path.rglob(f"*{_HIGHLIGHTS}.md")):
-        rel = path.relative_to(vault.path)
-        if any(part.startswith(".") for part in rel.parts):
-            continue
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except (OSError, UnicodeDecodeError):
-            continue
-        chapter = ""
-        quote: list[str] = []
-        for line in lines:
-            if line.startswith("## "):
-                chapter, quote = line[3:].strip(), []
-            elif line.startswith(">"):
-                quote.append(line[1:].removeprefix(" "))
-            elif line.startswith("^") and line[1:].strip() in wanted:
-                block = line[1:].strip()
-                target = f"{rel.with_suffix('').as_posix()}#^{block}"
-                query = urllib.parse.urlencode(
-                    {"vault": vault.name, "file": target}, quote_via=urllib.parse.quote
-                )
-                book = path.stem.removesuffix(_HIGHLIGHTS)
-                uri = f"obsidian://open?{query}"
-                found.append(Passage(block, book, chapter, "\n".join(quote).strip(), uri))
-                quote = []
-            elif line.strip():  # another block id, or text that is no quote
-                quote = []
-    return found
 
 
 def zotero_open_uri(pdf_path: Path, vault: Vault) -> str | None:

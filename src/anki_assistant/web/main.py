@@ -28,6 +28,8 @@ HERE = Path(__file__).parent
 HOST = "127.0.0.1"
 PORT = 5070
 DEFAULT_MOBILE_PORT = 5071
+#: The cockpit on the Mac the page is open on: it has the vault (specs/sources.md).
+DEFAULT_COCKPIT = "http://localhost:5040"
 
 
 def create_app() -> FastAPI:
@@ -65,7 +67,9 @@ def create_app() -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse(request, "index.html", {})
+        return templates.TemplateResponse(
+            request, "index.html", {"cockpit": os.environ.get("COCKPIT_URL") or DEFAULT_COCKPIT}
+        )
 
     return app
 

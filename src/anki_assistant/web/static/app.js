@@ -70,6 +70,7 @@ async function loadCorpus() {
   draw();
   try {
     const c = await API.corpus(deck);
+    await markLocal(c);
     if (S.deck !== deck) return;
     S.corpus = c || { deck, inherited_from: null, sources: [] };
   } catch (e) {
@@ -321,6 +322,8 @@ document.addEventListener("click", (e) => {
     draw();
   } else if (act === "src-save") {
     saveNewSource();
+  } else if (act === "open-local") {
+    openLocal(el.getAttribute("data-target"));
   } else if (act === "open-pdf") {
     API.openSourceFile((S.corpus || {}).deck || S.deck, el.getAttribute("data-id")).catch(() => {});
   } else if (act === "new-deck") {

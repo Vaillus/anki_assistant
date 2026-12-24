@@ -19,7 +19,6 @@ from anki_assistant.sources import (
     SourceStore,
     Vault,
     detect_kind,
-    find_passages,
     html_to_text,
     vault_notes,
     vault_pdfs,
@@ -928,44 +927,3 @@ def test_api_replace_source_text_maps_errors(tmp_path: Path) -> None:
     # undo = the same call with old and new swapped
     back = api.patch("/api/sources/note00/text?deck=a", json={"old": "modifié", "new": "unique"})
     assert back.json()["source"]["text"] == ""
-
-
-# ------------------------------------------------------------------ passages
-
-
-def test_passages_are_found_by_block_id_with_book_and_chapter(tmp_path: Path) -> None:
-    folder = tmp_path / "books" / "Capital rouge"
-    folder.mkdir(parents=True)
-    (folder / "Capital rouge - highlights.md").write_text(
-        "---\ntype: highlights\n---\n*Intro*\n\n## Un\n\n> début\n> de un\n\n^k0123456789\n\n"
-        "> autre\n\n^kaaaaaaaaaa\n\n## Deux\n\n> fin\n>\n> **Remarque :** oui\n\n^kbbbbbbbbbb\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "autre.md").write_text("> non\n\n^kcccccccccc\n", encoding="utf-8")
-    vault = Vault(name="V", path=tmp_path)
-
-    found = find_passages(vault, {"k0123456789", "kbbbbbbbbbb", "kcccccccccc", "../x"})
-    assert [(p.book, p.chapter, p.text) for p in found] == [
-        ("Capital rouge", "Un", "début\nde un"),
-        ("Capital rouge", "Deux", "fin\n\n**Remarque :** oui"),
-    ]
-    assert found[0].uri == (
-        "obsidian://open?vault=V&file=books%2FCapital%20rouge%2F"
-        "Capital%20rouge%20-%20highlights%23%5Ek0123456789"
-    )
-    assert find_passages(vault, set()) == []
-
-
-def test_passages_route(tmp_path: Path) -> None:
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from anki_assistant.web.routes_sources import router
-
-    (tmp_path / "L - highlights.md").write_text("## A\n\n> x\n\n^k0123456789\n", encoding="utf-8")
-    app = FastAPI()
-    app.state.store = SourceStore(path=tmp_path / "s.json")
-    app.state.store.vault = Vault(name="V", path=tmp_path)
-    app.include_router(router, prefix="/api")
-    answer = TestClient(app).get("/api/sources/passages?id=k0123456789&id=kffffffffff")
-    assert [p["text"] for p in answer.json()] == ["x"]

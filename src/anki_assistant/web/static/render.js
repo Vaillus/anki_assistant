@@ -368,17 +368,19 @@ function passageRows(n) {
     .map((id) => {
       const p = S.passages[id];
       if (p === "loading") return "";
-      if (!p) return '<div class="passage"><div class="warn">⚠ highlight ' + esc(id) + " not found in the vault</div></div>";
+      if (!p) return '<div class="passage"><div class="warn">⚠ highlight ' + esc(id) + " not read: is the cockpit running?</div></div>";
       return (
         '<div class="passage"><div class="source-head"><span class="kind obsidian">passage</span> <b>' +
         esc(p.book) +
         '</b> <span class="muted small">· ' +
         esc(p.chapter) +
-        '</span><span class="grow"></span><a href="' +
-        esc(p.uri) +
-        '" class="small">open ↗</a></div><blockquote>' +
+        '</span><span class="grow"></span><button class="ghost small" data-act="open-local" data-target="' +
+        esc(p.target) +
+        '">open ↗</button></div><blockquote>' +
         esc(p.text) +
-        "</blockquote></div>"
+        "</blockquote>" +
+        (p.remark ? '<div class="muted small">' + esc(p.remark) + "</div>" : "") +
+        "</div>"
       );
     })
     .join("");
@@ -402,7 +404,9 @@ function sourceRow(s, i) {
     "</b>" +
     (meta.length ? ' <span class="muted small">· ' + meta.join(" · ") + "</span>" : "") +
     '<span class="grow"></span>' +
-    (s.kind === "pdf" && s.exists
+    (s.local
+      ? '<button class="ghost small" data-act="open-local" data-target="' + esc(s.target) + '">open ↗</button> '
+      : s.kind === "pdf" && s.exists
       ? '<button class="ghost small" data-act="open-pdf" data-id="' +
         esc(s.id) +
         '">open ↗</button> '

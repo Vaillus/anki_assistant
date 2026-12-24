@@ -66,6 +66,31 @@ async function saveNewSource() {
   }
 }
 
+/** Mark the sources the Mac's vault has (`local`): this server may not have the vault itself.
+    When the cockpit does not answer, the sources stay as the server sees them. */
+async function markLocal(corpus) {
+  const files = ((corpus || {}).sources || []).filter((s) => s.kind !== "web");
+  if (!files.length) return;
+  try {
+    const has = await API.vaultFiles(files.map((s) => s.target));
+    files.forEach((s) => {
+      s.local = has[s.target] === true;
+      if (s.local) s.exists = true;
+    });
+  } catch (e) {
+    /* no cockpit on this machine */
+  }
+}
+
+async function openLocal(target) {
+  try {
+    await API.vaultOpen(target);
+  } catch (e) {
+    S.error = "Not opened: " + e.message;
+    draw();
+  }
+}
+
 /** Fetch the highlights not read yet, then draw. Called while drawing: it never draws at once. */
 async function loadPassages(ids) {
   const missing = ids.filter((id) => !(id in S.passages));

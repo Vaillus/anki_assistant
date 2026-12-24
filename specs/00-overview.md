@@ -18,6 +18,7 @@ The user flags a card during an Anki review when something is wrong with it (too
 | [sources.md](./sources.md) | Corpus, source, anchors, extracted text, vault writes, Source tab |
 | [workspace.md](./workspace.md) | The overlay: cards, versions, split, flag toggle, validation, undo |
 | [chat.md](./chat.md) | The conversation: system prompt, guidelines, read tools, proposal tools, source proposals |
+| [connector.md](./connector.md) | Claude connector: the tools any Claude conversation can call, sign-in, connector port, public address |
 | [theme.md](./theme.md) | Visual identity: terminal look, Omarchy palettes, two-layer colour architecture, picker, logo |
 | [mobile.md](./mobile.md) | Phone app: batch, Anki day, precomputed outcomes, phone queue, pending actions, sync, review log, tailnet gate |
 | [study.md](./study.md) | Study days: the mobile deck's reviewed and planned cards per Anki day, for other local apps |
@@ -36,17 +37,19 @@ graph LR
     API --> Chat["chat/ · Anthropic API"]
     Phone["iPhone · /m (offline)"] -- tailscale serve · HTTPS --> Gate["phone app · port 5071 · tailnet gate"]
     Gate --> Client
+    Claude["Any Claude conversation"] -- Tailscale Funnel · HTTPS --> Connector["connector app · port 5072 · sign-in"]
+    Connector --> Client
 ```
 
 **Where things are stored.** Anki is the store for notes, and for the [app deck order and the labels](./review.md#where-the-app-stores-it) and the [flag messages](./notes.md#flag-message), kept in the collection's config; `sources.json` is the store for corpora and anchors; `guidelines.md` is the store for the chat's [guidelines](./chat.md#guidelines); `review_log.jsonl` and `mobile_actions.jsonl` hold the phone's [review log](./mobile.md#review-log) and the action ids already synced; the workspace and its conversation live in browser memory and are dropped when the workspace closes. No database.
 
-**Who writes to Anki.** Five paths only: « Keep » in the queue clears a flag ([review.md § Decisions](./review.md#decisions)); the deck tree creates, renames and deletes decks ([review.md § Creating a deck](./review.md#creating-a-deck), [§ Renaming a deck](./review.md#renaming-a-deck)); turning a group into a label moves the group's own cards to a `misc` sub-deck ([review.md § Labels](./review.md#labels)); the workspace's « Apply » writes all its changes or none, with snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)); a phone [sync](./mobile.md#sync) replays answers, sets or clears the orange flag and records flag messages, suspends, and re-dates replayed cards. The server keeps one snapshot for « Undo last validation ».
+**Who writes to Anki.** Six paths only: « Keep » in the queue clears a flag ([review.md § Decisions](./review.md#decisions)); the deck tree creates, renames and deletes decks ([review.md § Creating a deck](./review.md#creating-a-deck), [§ Renaming a deck](./review.md#renaming-a-deck)); turning a group into a label moves the group's own cards to a `misc` sub-deck ([review.md § Labels](./review.md#labels)); the workspace's « Apply » writes all its changes or none, with snapshot and rollback ([workspace.md § Validation](./workspace.md#validation)); a phone [sync](./mobile.md#sync) replays answers, sets or clears the orange flag and records flag messages, suspends, and re-dates replayed cards; the [Claude connector](./connector.md#tools) adds and edits notes. The server keeps one snapshot for « Undo last validation ».
 
 **How the app reaches Anki.** See [Anki](#anki) below.
 
 **Who writes to the vault.** Two operations only, both behind a user click: create a file, replace a passage ([sources.md § Writing to the vault](./sources.md#writing-to-the-vault)).
 
-**Single user, two instances.** See [Instances](#instances) below. No login. One process listens on two ports, both bound to `127.0.0.1`: the main app on `5070`, the phone app alone on the [phone port](./mobile.md#tailnet-gate) `5071`. Only the phone port is exposed on the tailnet, through `tailscale serve`, and its tailnet gate refuses every request that does not carry the owner's Tailscale login.
+**Single user, two instances.** See [Instances](#instances) below. No login. One process listens on two ports, or three with the [Claude connector](./connector.md), all bound to `127.0.0.1`: the main app on `5070`, the phone app alone on the [phone port](./mobile.md#tailnet-gate) `5071`. Only the phone port is exposed on the tailnet, through `tailscale serve`, and its tailnet gate refuses every request that does not carry the owner's Tailscale login. The connector port is the only one meant for the internet, and asks for its own sign-in.
 
 ## Instances
 
@@ -55,7 +58,7 @@ An **instance** is one running copy of the app with its own collection file. The
 | | Reviews instance | Editing instance |
 |---|---|---|
 | Machine | a server that is always on | the Mac that holds the vault |
-| What is done there | the [phone app](./mobile.md), [study days](./study.md): every answer is replayed into this instance's collection first | the flagged queue, the workspace, the chat, the sources, the vault writes |
+| What is done there | the [phone app](./mobile.md), [study days](./study.md), the [Claude connector](./connector.md): every answer is replayed into this instance's collection first | the flagged queue, the workspace, the chat, the sources, the vault writes |
 | Works with no network | — | yes: it edits its own file, and its changes leave at the next [collection sync](#collection-sync) |
 | `sources.json`, `guidelines.md`, the vault | absent | present |
 | `review_log.jsonl`, `mobile_actions.jsonl` | present | absent |
@@ -140,9 +143,10 @@ The workspace's « Undo last validation » stays the app's own snapshot ([worksp
 | `src/anki_assistant/workspace.py` | Validation: plan, snapshot, ordered writes, rollback, undo | [workspace.md](./workspace.md) |
 | `src/anki_assistant/chat/` | Prompt assembly, Anthropic call, tools, SSE streaming | [chat.md](./chat.md) |
 | `src/anki_assistant/mobile.py` | Anki day, batch building, sync (replay, re-dating, dropped actions, review log) | [mobile.md](./mobile.md) |
+| `src/anki_assistant/connector/` | The connector's tools, its sign-in and token file, its app | [connector.md](./connector.md) |
 | `src/anki_assistant/study.py` | Reviewed and planned cards per Anki day | [study.md](./study.md) |
 | `src/anki_assistant/cli.py` | CLI over the same client (debugging tool, not specced) | — |
-| `src/anki_assistant/web/main.py` | App factories (main app, phone app), static mount, router includes, port dispatch, entry point serving both ports | [mobile.md](./mobile.md#tailnet-gate) |
+| `src/anki_assistant/web/main.py` | App factories (main app, phone app), static mount, router includes, port dispatch, entry point serving the ports | [mobile.md](./mobile.md#tailnet-gate) |
 | `src/anki_assistant/web/routes_review.py` | `/api/decks`, `/api/notes…`, `/api/notes/priority` | [review.md](./review.md#api), [priority.md](./priority.md#api) |
 | `src/anki_assistant/web/routes_workspace.py` | `/api/workspace/apply`, `/api/workspace/undo` | [workspace.md](./workspace.md#api) |
 | `src/anki_assistant/web/routes_sources.py` | `/api/sources…`, `/api/vault/notes` | [sources.md](./sources.md#api) |

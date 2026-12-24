@@ -1,0 +1,23 @@
+# The connector's public address: a second Tailscale node on the server, with a name of its own,
+# whose port 443 is open to the internet through Funnel and leads to the connector port alone.
+# Starting it publishes the address. See specs/connector.md#public-address.
+#
+#   docker compose -f scripts/connector/compose.yaml up -d
+#   docker compose -f scripts/connector/compose.yaml logs     # the login link, the first time
+#   docker compose -f scripts/connector/compose.yaml down     # take the address offline
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    network_mode: host # reaches the connector port on the server's 127.0.0.1
+    environment:
+      TS_HOSTNAME: anki-connector
+      TS_USERSPACE: "true" # leaves the server's own Tailscale alone
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: "true"
+      TS_SERVE_CONFIG: /config/funnel.json
+    volumes:
+      - state:/var/lib/tailscale
+      - ./config:/config:ro
+    restart: unless-stopped
+volumes:
+  state:

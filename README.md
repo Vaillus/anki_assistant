@@ -100,6 +100,43 @@ Settings, in `.env`:
 The phone port serves only `/m`, the page's static files and `/api/mobile/`; anything else
 is `404`. Answers given on the phone are appended to `review_log.jsonl` (gitignored).
 
+## Claude connector
+
+Lets any Claude conversation (web, phone, cloud sessions) look up decks and notes, add notes and
+edit them; it deletes nothing. Off until it is set up. Details in
+[`specs/connector.md`](specs/connector.md).
+
+On the server that is always on, with Docker:
+
+1. **Check that your tailnet allows Funnel.** This only reads, and publishes nothing:
+
+   ```bash
+   tailscale status --json --peers=false | grep -E '"funnel"|"https"|cap/funnel-ports'
+   ```
+
+   A `"funnel"` line, an `"https"` line and a `funnel-ports` line that includes `443`: allowed.
+   No `"funnel"`: an admin of the tailnet must allow it in the access controls. No `"https"`: HTTPS
+   certificates must be enabled in the admin console's DNS page.
+2. **Settings.** Add to `.env`, then restart `anki-web`:
+
+   ```bash
+   CONNECTOR_URL=https://anki-connector.<tailnet>.ts.net
+   CONNECTOR_PASSWORD=<16 characters or more>
+   ```
+3. **Open the address to the internet:**
+
+   ```bash
+   docker compose -f scripts/connector/compose.yaml up -d
+   docker compose -f scripts/connector/compose.yaml logs    # open the login link it prints
+   ```
+
+   If Tailscale names the machine otherwise (`anki-connector-1`), put that name in
+   `CONNECTOR_URL` and restart `anki-web`.
+4. **Add it to Claude:** Settings → Connectors → add a custom connector, with the address
+   `https://anki-connector.<tailnet>.ts.net/mcp`, then type the password on the page that opens.
+
+To take it offline: `docker compose -f scripts/connector/compose.yaml down`.
+
 ## Desktop launcher
 
 [`scripts/app/install.sh`](scripts/app/) builds **Anki Assistant.app** in `~/Applications`:

@@ -13,4 +13,5 @@ scripts/app/img/
 guidelines.md
 review_log.jsonl
 mobile_actions.jsonl
+connector_tokens.json*
 deck_order.json

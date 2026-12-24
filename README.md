@@ -100,43 +100,19 @@ Settings, in `.env`:
 The phone port serves only `/m`, the page's static files and `/api/mobile/`; anything else
 is `404`. Answers given on the phone are appended to `review_log.jsonl` (gitignored).
 
-## Claude connector
+## Anki tools for Claude Code
 
-Lets any Claude conversation (web, phone, cloud sessions) look up decks and notes, add notes and
-edit them; it deletes nothing. Off until it is set up. Details in
-[`specs/connector.md`](specs/connector.md).
+Claude Code can look decks and notes up, add notes and edit them, from any folder, by calling
+the running app on its server over SSH. Nothing is exposed: the app still listens on
+`127.0.0.1` only, and access is your SSH access. Nothing can be deleted this way. Details in
+[`specs/tools.md`](specs/tools.md).
 
-On the server that is always on, with Docker:
-
-1. **Settings.** Add to `.env`, then restart `anki-web`:
-
-   ```bash
-   CONNECTOR_URL=https://anki-connector.<tailnet>.ts.net
-   CONNECTOR_PASSWORD=<16 characters or more>
-   ```
-2. **Start the connector's own Tailscale node.** This publishes nothing yet:
-
-   ```bash
-   docker compose -f scripts/connector/compose.yaml up -d
-   docker compose -f scripts/connector/compose.yaml logs    # open the login link it prints
-   docker compose -f scripts/connector/compose.yaml exec tailscale \
-     tailscale status --json --peers=false | grep -E '"DNSName"|"funnel"|"https"|cap/funnel-ports'
-   ```
-
-   `DNSName` must be the host of `CONNECTOR_URL` (Tailscale may have named it
-   `anki-connector-1`); if not, correct `CONNECTOR_URL` and restart `anki-web`. A `"funnel"`
-   line, an `"https"` line and a `funnel-ports` line that includes `443` mean this node may use
-   Funnel. The right is the node's own: the server's node can lack it, for instance when it is
-   registered under a tag. Without it, an admin of the tailnet has to grant it.
-3. **Open the address to the internet**, when whoever runs the server and the tailnet agrees:
-
-   ```bash
-   docker compose -f scripts/connector/compose.yaml exec tailscale tailscale funnel --bg 5072
-   ```
-4. **Add it to Claude:** Settings → Connectors → add a custom connector, with the address
-   `https://anki-connector.<tailnet>.ts.net/mcp`, then type the password on the page that opens.
-
-To take it offline: `docker compose -f scripts/connector/compose.yaml down`.
+```bash
+ssh <server> "curl -s -H 'Content-Type: application/json' --data-binary @- \
+  http://127.0.0.1:5070/api/tools/search_notes" <<'JSON'
+{"deck": "My Deck", "query": "lagrangian", "limit": 5}
+JSON
+```
 
 ## Desktop launcher
 

@@ -1,7 +1,8 @@
-"""What Claude can do with Anki from any conversation. Spec: specs/connector.md#tools.
+"""What Claude can do with Anki from outside the app. Spec: specs/tools.md.
 
-Plain functions over an `AnkiClient`: each is one action on the collection, returns JSON-ready
-data and raises `AnkiError` with a message written for Claude. None of them deletes anything.
+`web/routes_tools.py` is a thin HTTP shell over this module. Plain functions over an
+`AnkiClient`: each is one action on the collection, returns JSON-ready data and raises
+`AnkiError` with a message written for Claude. None of them deletes anything.
 """
 
 from __future__ import annotations

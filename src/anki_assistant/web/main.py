@@ -2,9 +2,7 @@
 
 One process serves two apps on two ports, both bound to 127.0.0.1: the main app on PORT, and
 the phone app alone on the phone port, the only one exposed on the tailnet, behind the
-tailnet gate (specs/mobile.md#tailnet-gate). With the connector's settings, it also serves the
-connector app alone on a third port, the only one exposed on the internet
-(specs/connector.md).
+tailnet gate (specs/mobile.md#tailnet-gate).
 """
 
 from __future__ import annotations
@@ -22,11 +20,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from anki_assistant import mobile
 from anki_assistant.client import anki_client_from_env
-from anki_assistant.connector.server import (
-    ConnectorSettings,
-    connector_settings_from_env,
-    create_connector_app,
-)
 from anki_assistant.deck_order import CollectionDeckOrder, default_order_path
 from anki_assistant.sources import SourceStore
 from anki_assistant.web.gate import TailnetGate
@@ -61,6 +54,7 @@ def create_app() -> FastAPI:
         routes_review,
         routes_sources,
         routes_study,
+        routes_tools,
         routes_workspace,
     )
 
@@ -70,6 +64,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_workspace.router, prefix="/api")
     app.include_router(routes_mobile.router, prefix="/api")
     app.include_router(routes_study.router, prefix="/api")
+    app.include_router(routes_tools.router, prefix="/api")
     app.include_router(routes_mobile.page_router)
 
     @app.get("/", response_class=HTMLResponse)
@@ -102,34 +97,20 @@ def mobile_port() -> int:
 
 
 class PortDispatch:
-    """One ASGI app over the listening sockets: a request is handed to the connector app when it
-    arrived on the connector port, to the phone app when it arrived on the phone port or when
-    its local port is unknown (fail closed), and to the main app otherwise. The local port
-    comes from the socket, not from the request."""
+    """One ASGI app over both listening sockets: a request is handed to the phone app when it
+    arrived on the phone port, or when its local port is unknown (fail closed), and to the
+    main app otherwise. The local port comes from the socket, not from the request."""
 
-    def __init__(
-        self,
-        main_app: ASGIApp,
-        phone_app: ASGIApp,
-        phone_port: int,
-        connector_app: ASGIApp | None = None,
-        connector_port: int | None = None,
-    ) -> None:
+    def __init__(self, main_app: ASGIApp, phone_app: ASGIApp, phone_port: int) -> None:
         self.main_app = main_app
         self.phone_app = phone_app
         self.phone_port = phone_port
-        self.connector_app = connector_app
-        self.connector_port = connector_port
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
-            # Of the three apps, only the connector has something to start and stop.
-            await (self.connector_app or self.main_app)(scope, receive, send)
+            await self.main_app(scope, receive, send)
             return
         server = scope.get("server")
-        if self.connector_app and server is not None and server[1] == self.connector_port:
-            await self.connector_app(scope, receive, send)
-            return
         if server is None or server[1] == self.phone_port:
             await self.phone_app(scope, receive, send)
         else:
@@ -138,38 +119,28 @@ class PortDispatch:
 
 app = create_app()
 phone_app = create_phone_app(app)
-#: None without the connector's settings: its port is then not opened.
-connector: ConnectorSettings | None = connector_settings_from_env()
-connector_app = create_connector_app(app.state.anki, connector) if connector else None
-
-
-def _dispatch(phone_port: int) -> PortDispatch:
-    return PortDispatch(
-        app, phone_app, phone_port, connector_app, connector.port if connector else None
-    )
-
-
-#: What uvicorn serves: every app, told apart by the port a request arrived on.
-server_app = _dispatch(mobile_port())
+#: What uvicorn serves: both apps, told apart by the port a request arrived on.
+server_app = PortDispatch(app, phone_app, mobile_port())
 
 
 def serve(port: int = PORT, phone_port: int | None = None, reload: bool = False) -> None:
-    """Listen on 127.0.0.1 at `port` (main app), `phone_port` (phone app) and, when it is set
-    up, the connector port, in one uvicorn server. With `reload`, a file change restarts the
-    worker serving the sockets."""
+    """Listen on 127.0.0.1 at `port` (main app) and `phone_port` (phone app) in one uvicorn
+    server. With `reload`, a file change restarts the worker serving both sockets."""
     from uvicorn.supervisors import ChangeReload
 
     phone_port = mobile_port() if phone_port is None else phone_port
     if phone_port == port:
         raise SystemExit(f"MOBILE_PORT must differ from the main port ({port})")
-    if connector and connector.port in (port, phone_port):
-        raise SystemExit("CONNECTOR_PORT must differ from the main port and the phone port")
     # The reloader's worker process rebuilds `server_app` from the environment.
     os.environ["MOBILE_PORT"] = str(phone_port)
-    target = "anki_assistant.web.main:server_app" if reload else _dispatch(phone_port)
-    ports = [port, phone_port, *([connector.port] if connector else [])]
+    target = (
+        "anki_assistant.web.main:server_app" if reload else PortDispatch(app, phone_app, phone_port)
+    )
     config = uvicorn.Config(target, host=HOST, port=port, reload=reload)
-    sockets = [uvicorn.Config(target, host=HOST, port=p).bind_socket() for p in ports]
+    sockets = [
+        config.bind_socket(),
+        uvicorn.Config(target, host=HOST, port=phone_port).bind_socket(),
+    ]
     server = uvicorn.Server(config)
     if config.should_reload:
         ChangeReload(config, target=server.run, sockets=sockets).run()
@@ -178,7 +149,7 @@ def serve(port: int = PORT, phone_port: int | None = None, reload: bool = False)
 
 
 def run() -> None:
-    """Serve the apps. Auto-reload unless ANKI_WEB_RELOAD=0 (the desktop launcher sets it)."""
+    """Serve both apps. Auto-reload unless ANKI_WEB_RELOAD=0 (the desktop launcher sets it)."""
     serve(reload=os.environ.get("ANKI_WEB_RELOAD", "1") != "0")
 
 

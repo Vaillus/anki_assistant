@@ -341,6 +341,11 @@ document.addEventListener("input", (e) => {
     setTheme(el.value);
     return;
   }
+  if (key === "deck-search") {
+    S.deckQuery = el.value;
+    refreshDeckRows();
+    return;
+  }
   if (key === "new-deck") {
     if (S.newDeck) S.newDeck.value = el.value;
     return;
@@ -677,6 +682,21 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
+  if (inField && active.getAttribute("data-input") === "deck-search") {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const found = bestDeckMatch();
+      active.blur();
+      if (found) selectDeck(found.name);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      active.blur();
+      S.deckQuery = "";
+      draw();
+    }
+    return;
+  }
   if (inField && active.getAttribute("data-input") === "new-deck") {
     if (e.key === "Enter") { e.preventDefault(); submitNewDeck(); }
     else if (e.key === "Escape") { e.preventDefault(); S.newDeck = null; draw(); }
@@ -691,6 +711,10 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "k" || e.key === "ArrowUp") {
     e.preventDefault();
     moveSelection(-1);
+  } else if (e.key === "/") {
+    e.preventDefault();
+    const search = document.querySelector('[data-input="deck-search"]');
+    if (search) { search.focus(); search.select(); }
   } else if (e.key === "g") {
     if (S.selNote) keepNote(S.selNote);
   } else if (e.key === "p") {

@@ -8,6 +8,8 @@ tailnet gate (specs/mobile.md#tailnet-gate).
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
@@ -33,9 +35,17 @@ DEFAULT_MOBILE_PORT = 5071
 DEFAULT_COCKPIT = "http://localhost:5040"
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Corrections count from the first start with their log. Done here and not in `serve`: a
+    reload after an update restarts the worker only."""
+    app.state.corrections.start()
+    yield
+
+
 def create_app() -> FastAPI:
     load_dotenv()
-    app = FastAPI(title="anki-assistant")
+    app = FastAPI(title="anki-assistant", lifespan=_lifespan)
     app.state.anki = anki_client_from_env()
     app.state.store = SourceStore()
     app.state.deck_order = CollectionDeckOrder(app.state.anki, legacy=default_order_path())
@@ -135,7 +145,6 @@ def serve(port: int = PORT, phone_port: int | None = None, reload: bool = False)
         raise SystemExit(f"MOBILE_PORT must differ from the main port ({port})")
     # The reloader's worker process rebuilds `server_app` from the environment.
     os.environ["MOBILE_PORT"] = str(phone_port)
-    app.state.corrections.start()
     target = (
         "anki_assistant.web.main:server_app" if reload else PortDispatch(app, phone_app, phone_port)
     )

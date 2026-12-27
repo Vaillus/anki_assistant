@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from anki_assistant import corrections
 from anki_assistant.corrections import CorrectionLog
 from anki_assistant.sources import SourceStore
-from anki_assistant.web import routes_review, routes_study, routes_workspace
+from anki_assistant.web import main, routes_review, routes_study, routes_workspace
 from tests.anki_fixture import TempAnki
 
 
@@ -132,3 +132,10 @@ def test_the_start_is_marked_once(log: CorrectionLog) -> None:
     before = log.path.read_text()
     log.start()
     assert log.path.read_text() == before
+
+
+def test_counting_begins_when_the_app_starts(log: CorrectionLog) -> None:
+    app = main.create_app()
+    app.state.corrections = log
+    with TestClient(main.PortDispatch(app, app, 5071)):
+        assert log.read()[0] is not None

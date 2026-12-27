@@ -12,5 +12,6 @@ scripts/app/img/
 .anki-web.log
 guidelines.md
 review_log.jsonl
+corrections.jsonl
 mobile_actions.jsonl
 deck_order.json

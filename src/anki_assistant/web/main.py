@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from anki_assistant import mobile
 from anki_assistant.client import anki_client_from_env
+from anki_assistant.corrections import CorrectionLog
 from anki_assistant.deck_order import CollectionDeckOrder, default_order_path
 from anki_assistant.sources import SourceStore
 from anki_assistant.web.gate import TailnetGate
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
         os.environ.get("ANKI_ROLLOVER_HOUR") or mobile.DEFAULT_ROLLOVER_HOUR
     )
     app.state.mobile_log = mobile.MobileLog()
+    app.state.corrections = CorrectionLog()
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
 
@@ -133,6 +135,7 @@ def serve(port: int = PORT, phone_port: int | None = None, reload: bool = False)
         raise SystemExit(f"MOBILE_PORT must differ from the main port ({port})")
     # The reloader's worker process rebuilds `server_app` from the environment.
     os.environ["MOBILE_PORT"] = str(phone_port)
+    app.state.corrections.start()
     target = (
         "anki_assistant.web.main:server_app" if reload else PortDispatch(app, phone_app, phone_port)
     )

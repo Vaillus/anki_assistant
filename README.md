@@ -99,6 +99,8 @@ Settings, in `.env`:
 
 The phone port serves only `/m`, the page's static files and `/api/mobile/`; anything else
 is `404`. Answers given on the phone are appended to `review_log.jsonl` (gitignored).
+Flagged notes corrected in the main app are logged to `corrections.jsonl` (gitignored), which
+`GET /api/study/corrections` counts per day.
 
 ## Anki tools for Claude Code
 

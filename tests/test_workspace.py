@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from anki_assistant import workspace
+from anki_assistant.corrections import CorrectionLog
 from anki_assistant.models import FlagMessage
 from anki_assistant.review import NoteNotFound
 from anki_assistant.sources import Source, SourceStore
@@ -381,13 +382,14 @@ def test_undo_is_refused_when_a_note_changed_since_and_writes_nothing(
 
 
 @pytest.fixture
-def api(anki: TempAnki, store: SourceStore) -> TestClient:
+def api(anki: TempAnki, store: SourceStore, tmp_path: Path) -> TestClient:
     app = FastAPI()
     app.include_router(routes_review.router, prefix="/api")
     app.include_router(routes_workspace.router, prefix="/api")
     app.state.anki = anki
     app.state.store = store
     app.state.last_validation = None
+    app.state.corrections = CorrectionLog(tmp_path / "corrections.jsonl")
     return TestClient(app, raise_server_exceptions=False)
 
 

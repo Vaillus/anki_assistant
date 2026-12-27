@@ -284,7 +284,11 @@ def get_one_note(request: Request, note_id: int) -> NoteView:
 @router.post("/notes/{note_id}/keep")
 def keep_note(request: Request, note_id: int) -> NoteView:
     with _anki_errors(_anki(request)):
-        return review.keep(_anki(request), note_id)
+        flagged = review.get_note(_anki(request), note_id).flagged
+        view = review.keep(_anki(request), note_id)
+    if flagged:
+        request.app.state.corrections.corrected([note_id])
+    return view
 
 
 @router.patch("/notes/{note_id}")

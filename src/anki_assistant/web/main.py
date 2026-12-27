@@ -8,6 +8,8 @@ tailnet gate (specs/mobile.md#tailnet-gate).
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
@@ -20,6 +22,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from anki_assistant import mobile
 from anki_assistant.client import anki_client_from_env
+from anki_assistant.corrections import CorrectionLog
 from anki_assistant.deck_order import CollectionDeckOrder, default_order_path
 from anki_assistant.sources import SourceStore
 from anki_assistant.web.gate import TailnetGate
@@ -32,9 +35,17 @@ DEFAULT_MOBILE_PORT = 5071
 DEFAULT_COCKPIT = "http://localhost:5040"
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Corrections count from the first start with their log. Done here and not in `serve`: a
+    reload after an update restarts the worker only."""
+    app.state.corrections.start()
+    yield
+
+
 def create_app() -> FastAPI:
     load_dotenv()
-    app = FastAPI(title="anki-assistant")
+    app = FastAPI(title="anki-assistant", lifespan=_lifespan)
     app.state.anki = anki_client_from_env()
     app.state.store = SourceStore()
     app.state.deck_order = CollectionDeckOrder(app.state.anki, legacy=default_order_path())
@@ -45,6 +56,7 @@ def create_app() -> FastAPI:
         os.environ.get("ANKI_ROLLOVER_HOUR") or mobile.DEFAULT_ROLLOVER_HOUR
     )
     app.state.mobile_log = mobile.MobileLog()
+    app.state.corrections = CorrectionLog()
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
 

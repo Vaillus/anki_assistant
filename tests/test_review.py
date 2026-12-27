@@ -24,6 +24,7 @@ from anki_assistant.client import (
     CollectionLocked,
     SyncStatus,
 )
+from anki_assistant.corrections import CorrectionLog
 from anki_assistant.deck_order import DeckOrderStore, LabelRefused
 from anki_assistant.models import FlagMessage
 from anki_assistant.sources import Source, SourceStore
@@ -585,12 +586,13 @@ def test_render_field_table_tag_in_cloze_hint():
 
 
 @pytest.fixture
-def api(anki: TempAnki, store: FakeStore) -> TestClient:
+def api(anki: TempAnki, store: FakeStore, tmp_path: Path) -> TestClient:
     app = FastAPI()
     app.include_router(router, prefix="/api")
     app.state.anki = anki
     app.state.store = store
     app.state.study_deck = None
+    app.state.corrections = CorrectionLog(tmp_path / "corrections.jsonl")
     return TestClient(app, raise_server_exceptions=False)
 
 
